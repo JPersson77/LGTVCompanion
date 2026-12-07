@@ -12,6 +12,13 @@ class ServiceClient
 {
 public:
 	enum class RestartResult { Ok, NotInstalled, Failed, TimedOut };
+	// What the daemon shows in its own window
+	struct DaemonStatus
+	{
+		bool running = false;
+		std::wstring log;
+		std::wstring idle_seconds;		// seconds since the last user input, empty when unknown
+	};
 
 	static ServiceClient& Get();
 
@@ -30,6 +37,8 @@ public:
 	static void PrepareForUninstall();
 	// Opens the update check in a running WinUI configuration UI. False when there is none.
 	static bool ShowUpdatesInRunningInstance();
+	// Reads the log and the idle counter of the running daemon
+	static DaemonStatus ReadDaemon();
 
 private:
 	ServiceClient();

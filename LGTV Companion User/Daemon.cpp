@@ -679,11 +679,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			time_of_last_input_info = lii.dwTime;
 			
 
-			if (daemon_is_visible)
+			// updated also while the window is hidden: the configuration UI shows it
 			{
 				DWORD time = (time_now - last_input) / 1000;
 				std::wstring ago = std::to_wstring(time);
-				SendMessage(GetDlgItem(hWnd, IDC_EDIT3), WM_SETTEXT, 0, (WPARAM)ago.c_str());
+				if (ago != tools::getWndText(GetDlgItem(hWnd, IDC_EDIT3)))
+					SendMessage(GetDlgItem(hWnd, IDC_EDIT3), WM_SETTEXT, 0, (WPARAM)ago.c_str());
 				ShowWindow(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), using_fallback ? SW_SHOW : SW_HIDE);
 				ShowWindow(GetDlgItem(hWnd, IDC_STATIC_JITTER), (using_fallback && jitter_detected) ? SW_SHOW : SW_HIDE);
 			}
@@ -1138,8 +1139,7 @@ void log(std::wstring input)
 	struct tm timeinfo;
 	char buffer[80];
 
-	if (!daemon_is_visible)
-		return;
+	// The log is kept also while the window is hidden: the configuration UI shows it
 
 	std::time(&rawtime);
 	localtime_s(&timeinfo, &rawtime);

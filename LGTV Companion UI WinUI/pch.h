@@ -46,6 +46,7 @@
 #include <microsoft.ui.xaml.window.h>
 
 #include <algorithm>
+#include <chrono>
 #include <coroutine>
 #include <functional>
 #include <memory>
