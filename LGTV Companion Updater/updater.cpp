@@ -18,6 +18,7 @@
 #include "updater.h"
 #include "../Common/common_app_define.h"
 #include "../Common/tools.h"
+#include "../Common/window_theme.h"
 #include "WinToastLib/include/wintoastlib.h" // wait for vcpkg action to update and include v1.3.1
 #include <urlmon.h>
 #include <thread>
@@ -63,6 +64,8 @@ using namespace WinToastLib;
 HINSTANCE                       h_instance;  // current instance
 HWND                            h_main_wnd = NULL;
 HBRUSH                          h_backbrush;
+window_theme::Theme             theme;
+std::vector<RECT>               cards;      // the rounded cards drawn behind the text boxes
 INT64                           id_toast = NULL;
 int								work = 0;
 std::string						downloadURL = "";
@@ -156,9 +159,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	window_title = APPNAME_FULL;
 	window_title += L" v";
 	window_title += APP_VERSION;
-	h_backbrush = CreateSolidBrush(0x00ffffff);
+	theme = window_theme::create();	// follows the light or dark app theme of Windows
+	h_backbrush = theme.brush;
 	HICON h_icon = LoadIcon(h_instance, MAKEINTRESOURCE(IDI_ICON1));
-	h_edit_medium_font = CreateFont(22, 0, 0, 0, FW_DONTCARE, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, VARIABLE_PITCH, TEXT("Calibri"));
+	h_edit_medium_font = CreateFont(22, 0, 0, 0, FW_DONTCARE, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_OUTLINE_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, VARIABLE_PITCH, TEXT("Segoe UI"));
 	h_main_wnd = CreateDialog(h_instance, MAKEINTRESOURCE(IDD_UPDATER), NULL, (DLGPROC)WndProc);
 	SendMessage(h_main_wnd, WM_SETICON, ICON_BIG, (LPARAM)h_icon);
 	SetWindowText(h_main_wnd, window_title.c_str());
@@ -183,7 +187,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 			id_toast = NULL;
 		}
 	}
-	DeleteObject(h_backbrush);
+	window_theme::destroy(theme);
 	DeleteObject(h_edit_medium_font);
 	return (int)msg.wParam;
 }
@@ -218,6 +222,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_INITDIALOG:
 	{
 		SetCurrentProcessExplicitAppUserModelID(L"JPersson.LGTVCompanion.19");
+		window_theme::apply(hWnd, theme);
+		window_theme::setButtonKind(GetDlgItem(hWnd, IDC_BUTTON), window_theme::ButtonKind::Accent);
+		window_theme::setButtonKind(GetDlgItem(hWnd, IDC_GITHUB), window_theme::ButtonKind::Link);
+		window_theme::setButtonGitHubMark(GetDlgItem(hWnd, IDC_GITHUB));
 		SendDlgItemMessage(hWnd, IDC_LOG, WM_SETFONT, (WPARAM)h_edit_medium_font, MAKELPARAM(TRUE, 0));
 		SetWindowPos(hWnd, NULL, 0, 0, 600, 300, SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED);
 		PostMessage(hWnd, APP_SET_MESSAGEFILTER, NULL, NULL);
@@ -256,6 +264,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			{
 				PostMessage(hWnd, APP_DO_UPGRADE, NULL, NULL);
 			}break;
+			case IDC_REFRESH:
+			{
+				PostMessage(hWnd, APP_CHECK_VERSION, NULL, NULL);
+			}break;
+			case IDC_GITHUB:
+			{
+				ShellExecute(0, 0, NEWRELEASELINK, 0, 0, SW_SHOW);
+			}break;
 			default:break;
 			}
 		}break;
@@ -263,20 +279,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		}
 	}break;
 
-	case WM_NOTIFY:
-	{
-		switch (((NMHDR*)lParam)->code)
-		{
-		case NM_CLICK:
-		{
-			if (wParam == IDC_REFRESH)
-				PostMessage(hWnd, APP_CHECK_VERSION, NULL, NULL);
-			else if (wParam == IDC_GITHUB)
-				ShellExecute(0, 0, NEWRELEASELINK, 0, 0, SW_SHOW);
-		}break;
-		default:break;
-		}
-	}break;
 	case WM_TIMER:
 	{
 		switch (wParam)
@@ -401,28 +403,33 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		int height = HIWORD(lParam);
 
 		// Adjust the size of the edit control
-		SetWindowPos(GetDlgItem(hWnd, IDC_LOG), nullptr, 0, 0, width, height - 30, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON), nullptr, width - 150, height - 28, 140, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_REFRESH), nullptr, width - 310, height - 23, 150, 14, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_GITHUB), nullptr, 10, height - 23, 162, 14, SWP_NOZORDER);
+		// the log is a text box inside a rounded card
+		RECT log_card = { 12, 12, width - 12, height - 52 };
+		cards = { log_card };
+		window_theme::placeInCard(GetDlgItem(hWnd, IDC_LOG), log_card, 8, 6);
+		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON), nullptr, width - 122, height - 42, 110, 30, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_REFRESH), nullptr, width - 300, height - 42, 170, 30, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_GITHUB), nullptr, 12, height - 42, 200, 30, SWP_NOZORDER);
+		InvalidateRect(hWnd, NULL, TRUE);
 		break;
 	}
 	case WM_GETMINMAXINFO: {
 		MINMAXINFO* pMinMaxInfo = (MINMAXINFO*)lParam;
 
 		// Set the minimum width and height
-		pMinMaxInfo->ptMinTrackSize.x = 460;
+		pMinMaxInfo->ptMinTrackSize.x = 600;
 		pMinMaxInfo->ptMinTrackSize.y = 250;
 		return 0; // Return 0 to indicate the message was handled
 	}
-	case WM_CTLCOLORSTATIC:
+	case WM_DRAWITEM:
 	{
-		HDC hdcStatic = (HDC)wParam;
-		//		if ((HWND)lParam == GetDlgItem(hWnd, IDC_CHECK_ENABLE))
-		{
-			SetBkMode(hdcStatic, TRANSPARENT);
-		}
-		return(INT_PTR)h_backbrush;
+		return window_theme::onDrawItem(lParam, theme);
+	}break;
+	case WM_CTLCOLORSTATIC:
+	case WM_CTLCOLOREDIT:
+	case WM_CTLCOLORBTN:
+	{
+		return window_theme::onCtlColor((HDC)wParam, (HWND)lParam, theme);
 	}break;
 	case WM_PAINT:
 	{
@@ -442,6 +449,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		SelectObject(backbuffDC, backbuffer);
 
 		FillRect(backbuffDC, &rc, (HBRUSH)h_backbrush);
+		for (auto const& card : cards)
+			window_theme::paintCard(backbuffDC, card, theme);
 
 		BitBlt(hdc, 0, 0, width, height, backbuffDC, 0, 0, SRCCOPY);
 		RestoreDC(backbuffDC, savedDC);
