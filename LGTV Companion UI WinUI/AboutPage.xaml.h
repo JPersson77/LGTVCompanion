@@ -3,10 +3,13 @@
 
 namespace winrt::LGTVCompanionUI::implementation
 {
-	// Placeholder: the content of this page is added in a later change
 	struct AboutPage : AboutPageT<AboutPage>
 	{
 		AboutPage();
+
+		void OnCheckUpdatesClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+		void OnDiscordClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+		fire_and_forget OnDonateClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 	};
 }
 

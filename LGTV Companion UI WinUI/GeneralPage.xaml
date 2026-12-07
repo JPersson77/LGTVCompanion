@@ -3,11 +3,72 @@
     x:Class="LGTVCompanionUI.GeneralPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Placeholder: the content of this page is added in a later change -->
-    <Grid Padding="{StaticResource PagePadding}">
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-            <TextBlock Text="General" Style="{StaticResource PageTitleStyle}" />
-            <TextBlock Text="This page is not available yet." Style="{StaticResource RowDescriptionStyle}" />
-        </StackPanel>
-    </Grid>
+    <ScrollViewer>
+        <Grid Padding="{StaticResource PagePadding}">
+            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+                <TextBlock Text="General" Style="{StaticResource PageTitleStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Updates" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Notify of new versions, or install them silently" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <ComboBox x:Name="UpdateCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
+                                <ComboBoxItem Content="Off" />
+                                <ComboBoxItem Content="Notify only" />
+                                <ComboBoxItem Content="Silent install" />
+                            </ComboBox>
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Power on timeout (seconds)" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="The longest time the app keeps trying to power on devices" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <NumberBox x:Name="TimeoutBox" Grid.Column="1" MinWidth="140" Minimum="5" Maximum="100" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="global" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+                <TextBlock Text="Shutdown" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Timing" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="When the shutdown or restart routine is triggered during system shutdown" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <ComboBox x:Name="TimingCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
+                                <ComboBoxItem Content="Default" />
+                                <ComboBoxItem Content="Early" />
+                                <ComboBoxItem Content="Delayed" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="timing" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+                <TextBlock Text="Localised restart strings" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}" Padding="16,12,16,12">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="RestartStringsInfo" Style="{StaticResource RowTitleStyle}" />
+                        <StackPanel x:Name="RestartStringsList" />
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="restart" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>
