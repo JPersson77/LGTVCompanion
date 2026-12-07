@@ -57,19 +57,19 @@
 #define         TIMER_CHECK_PROCESSES					21
 #define         TIMER_TOPOLOGY_COLLECTION				22
 #define         TIMER_VERSIONCHECK						23
+#define			TIMER_REMOTE_CONNECT					24
+#define			TIMER_REMOTE_DISCONNECT					25
+#define			TIMER_REMOTE_DISCONNECT2				26
 #define         TIMER_MAIN_DELAY_WHEN_BUSY				1000
 #define         TIMER_MAIN_DELAY_WHEN_IDLE				50
-#define         TIMER_REMOTE_DELAY						10000
+#define         TIMER_REMOTE_DELAY						3000
 #define         TIMER_TOPOLOGY_DELAY					8000
 #define         TIMER_VERSIONCHECK_DELAY				30000
 #define         TIMER_CHECK_PROCESSES_DELAY				5000
 #define         TIMER_TOPOLOGY_COLLECTION_DELAY			3000
-#define         TIMER_DISPLAYS_OFF						24
-#define         TIMER_DISPLAYS_OFF_DELAY				2000
 #define			COPYDATA_MUTEX_WAIT						10
 #define         APP_DISPLAYCHANGE						WM_USER+10
 #define         APP_SET_MESSAGEFILTER					WM_USER+11
-#define         APP_DISPLAYS_OFF_REQUEST				WM_USER+12
 #define         APP_USER_IDLE_ON						1
 #define         APP_USER_IDLE_OFF						2
 #define         TOPOLOGY_OK								1
@@ -77,8 +77,6 @@
 #define         TOPOLOGY_UNDETERMINED					3
 #define         TOPOLOGY_OK_DISABLE						4
 #define			HSHELL_UNDOCUMENTED_FULLSCREEN_EXIT		0x36
-#define			REMOTE_CONNECT							1
-#define			REMOTE_DISCONNECT						0
 #define			REMOTE_STEAM_CONNECTED					0x0001
 #define			REMOTE_STEAM_NOT_CONNECTED				0x0002
 #define			REMOTE_NVIDIA_CONNECTED					0x0004
@@ -164,6 +162,8 @@ DWORD							last_input = 0;
 DWORD							time_of_last_controller_tick = 0;
 int								number_of_mouse_checks = 0;
 bool							last_input_was_ignored = false;
+bool							windows_power_status_on = false;
+bool							windows_power_status_on_when_remote_connect = false;
 inline static std::mutex		copydata_mutex_;
 
 std::shared_ptr<IpcClient2>		p_pipe_client;
@@ -409,19 +409,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (daemon_is_visible)
 			SetWindowPos(hWnd, HWND_TOP, 0, 0, 481, 301, SWP_NOMOVE);
 			ShowWindow(h_main_wnd, daemon_is_visible ? SW_SHOWNORMAL : SW_HIDE);
-	}break;
-
-	case APP_DISPLAYS_OFF_REQUEST:
-	{
-		// The service requests that the windows displays are turned off, to remain in
-		// sync with managed devices which stay powered off when a remote streaming
-		// session ends. Only act when running in the physical console session.
-		DWORD session_id = 0;
-		if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
-		{
-			log(L"Service requests windows displays OFF (remote streaming end mode).");
-			SetTimer(hWnd, TIMER_DISPLAYS_OFF, TIMER_DISPLAYS_OFF_DELAY, (TIMERPROC)NULL);
-		}
 	}break;
 
 	case WM_INPUT:
@@ -735,22 +722,48 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			if (dw)
 				remoteStreamingEvent(dw);
 		}break;
-		case REMOTE_CONNECT:
+		case TIMER_REMOTE_CONNECT:
 		{
-			KillTimer(hWnd, (UINT_PTR)REMOTE_CONNECT);
+			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_CONNECT);
+			windows_power_status_on_when_remote_connect = windows_power_status_on;
 			communicateWithService(L"remote_connect", false);
 		}break;
-		case REMOTE_DISCONNECT:
-		{
-			KillTimer(hWnd, (UINT_PTR)REMOTE_DISCONNECT);
-			communicateWithService(L"remote_disconnect", false);
+		case TIMER_REMOTE_DISCONNECT:
+		{		
+			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT);
+			// Set Windows Power Status
+			if (Prefs.remote_streaming_host_prefer_power_off_) {
+				DWORD session_id = 0;
+				switch (Prefs.remote_streaming_host_end_mode_)
+				{
+				case PREFS_REMOTE_END_DEFAULT:
+					communicateWithService(L"remote_disconnect", false);
+					break;
+				case PREFS_REMOTE_END_KEEP_OFF:
+//					if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
+					{
+						SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)2);
+						SetTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2, 1000, (TIMERPROC)NULL);
+					}
+					break;
+				case PREFS_REMOTE_END_RESTORE:
+//					if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
+					{
+						SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)(windows_power_status_on_when_remote_connect ? -1 : 2));
+						SetTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2, 1000, (TIMERPROC)NULL);
+					}
+					break;
+				default:break;
+				}				
+			}
+			else
+				communicateWithService(L"remote_disconnect", false);
+
 		}break;
-		case TIMER_DISPLAYS_OFF:
+		case TIMER_REMOTE_DISCONNECT2:
 		{
-			// short delay has passed to let the streaming host restore resolution/HDR etc
-			KillTimer(hWnd, (UINT_PTR)TIMER_DISPLAYS_OFF);
-			log(L"Turning off windows displays (sync with remote streaming end mode).");
-			SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)2);
+			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2);
+			communicateWithService(L"remote_disconnect", false);
 		}break;
 		case TIMER_TOPOLOGY_COLLECTION:
 		{
@@ -830,6 +843,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			KillTimer(hWnd, TIMER_MAIN);
 			KillTimer(hWnd, TIMER_IDLE);
 			user_is_idle = false;
+			windows_power_status_on = false;
 			time_of_last_raw_input = GetTickCount();
 			log(L"Suspending system.");
 			RawInput_ClearCache();
@@ -838,6 +852,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case PBT_APMRESUMEAUTOMATIC:
 		{
 			user_is_idle = false;
+			windows_power_status_on = true;
 			time_of_last_raw_input = GetTickCount();
 			if (Prefs.user_idle_mode_)
 			{
@@ -862,14 +877,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					if (PBS->Data[0] == 0)
 					{
 						log(L"System requests displays OFF.");
+						windows_power_status_on = false;
 					}
 					else if (PBS->Data[0] == 2)
 					{
 						log(L"System requests displays OFF(DIMMED).");
+						windows_power_status_on = false;
 					}
 					else
 					{
 						user_is_idle = false;
+						windows_power_status_on = true;
 						time_of_last_raw_input = GetTickCount();
 						if (Prefs.user_idle_mode_)
 						{
@@ -1525,9 +1543,9 @@ void remoteStreamingEvent(DWORD dwType)
 		bool bConnect = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo;
 
 		if (bCurrentlyConnected && !bConnect)
-			SetTimer(h_main_wnd, (UINT_PTR)REMOTE_DISCONNECT, 1000, (TIMERPROC)NULL);
+			SetTimer(h_main_wnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT, Remote.bRemoteCurrentStatusRDP ? (TIMER_REMOTE_DELAY * 4) : TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
 		else if (!bCurrentlyConnected && bConnect)
-			SetTimer(h_main_wnd, (UINT_PTR)REMOTE_CONNECT, TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
+			SetTimer(h_main_wnd, (UINT_PTR)TIMER_REMOTE_CONNECT, TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
 	}
 	return;
 }
@@ -1665,8 +1683,6 @@ std::string sunshine_GetConfVal(std::string buf, std::string conf_item)
 }
 void ipcCallback(std::wstring message, LPVOID pt)
 {
-	if (message.find(L"DAEMON_DISPLAYS_OFF") != std::wstring::npos)
-		PostMessage(h_main_wnd, APP_DISPLAYS_OFF_REQUEST, NULL, NULL);
 	return;
 }
 

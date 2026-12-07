@@ -739,15 +739,15 @@ LRESULT CALLBACK WndMainProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 				for (auto& IP : IPs)
 				{
 					std::vector<std::string> temp = tools::stringsplit(IP, "/");
-					std::string IP, CIRD;
+					std::string IP_, CIRD_;
 					if (temp.size() > 1)
 					{
 						std::stringstream subnet;
-						IP = temp[0];
-						CIRD = temp[1];
-						unsigned long mask = (0xFFFFFFFF << (32 - atoi(CIRD.c_str())) & 0xFFFFFFFF);
+						IP_ = temp[0];
+						CIRD_ = temp[1];
+						unsigned long mask = (0xFFFFFFFF << (32 - atoi(CIRD_.c_str())) & 0xFFFFFFFF);
 						subnet << (mask >> 24) << "." << ((mask >> 16) & 0xFF) << "." << ((mask >> 8) & 0xFF) << "." << (mask & 0xFF);
-						if (tools::isSameSubnet(Dev.ip.c_str(), IP.c_str(), subnet.str().c_str()))
+						if (tools::isSameSubnet(Dev.ip.c_str(), IP_.c_str(), subnet.str().c_str()))
 							bFound = true;
 					}
 					else
@@ -856,7 +856,8 @@ LRESULT CALLBACK WndMainProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 			}break;
 			case IDC_TEST:
 			{
-//				MessageBox(NULL, std::to_wstring(copydata_count).c_str(), L"Message", MB_OK);
+				//SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)2);
+
 			}break;
 			case IDC_SPLIT:
 			{
@@ -1856,18 +1857,18 @@ LRESULT CALLBACK WndOptionsProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
 
 		std::wstring ls;
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_MODE), (UINT)CB_RESETCONTENT, (WPARAM)0, (LPARAM)0);
-		ls = L"Display off";
+		ls = L"Power Off";
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_MODE), (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)ls.c_str());
-		ls = L"Display blanked";
+		ls = L"Screen blanked";
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_MODE), (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)ls.c_str());
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_MODE), (UINT)CB_SETCURSEL, (WPARAM)Prefs.remote_streaming_host_prefer_power_off_ ? 0 : 1, (LPARAM)0);
 
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_REMOTE_END), (UINT)CB_RESETCONTENT, (WPARAM)0, (LPARAM)0);
-		ls = L"Display on";
+		ls = L"Follow Windows";
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_REMOTE_END), (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)ls.c_str());
-		ls = L"Display off";
+		ls = L"Power Off";
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_REMOTE_END), (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)ls.c_str());
-		ls = L"Restore display";
+		ls = L"Restore";
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_REMOTE_END), (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)ls.c_str());
 		SendMessage(GetDlgItem(hWnd, IDC_COMBO_REMOTE_END), (UINT)CB_SETCURSEL, (WPARAM)Prefs.remote_streaming_host_end_mode_, (LPARAM)0);
 
@@ -2161,10 +2162,12 @@ LRESULT CALLBACK WndOptionsProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
 					"power saver. \n\n"
 					"The option to support remote streaming hosts will power off or blank the screen of managed devices while the system is acting as streaming host or being remoted into. Supported "
 					"hosts include Nvidia gamestream, Moonlight, Sunshine, Apollo, Steam Link and RDP. \n\nPlease note that the devices will remain powered off / blanked until the remote connection is disconnected. \n\n"
+					"When screen is powered off during streaming it is possible to select power state when streaming ends. \"Follow Windows\" adhers to windows current power state, \"Power Off\" sets power state to OFF, \"Restore\" will restore the power state that was active when streaming started. "
+					"Please note that this feature will not work for all configurations, and particularly for the login screen after RDP.\n\n"
 					"NOTE! Support for detecting Sunshine/Apollo require Sunshine/Apollo to be installed (i.e. not portable) and Sunshine/Apollo logging level be at minimum on level \"Info\" (default)\n\n"
 					"NOTE! The user can manually force LGTV Companion to detect a connection or disconnect with CLI-commands: -streaming_connect and -streaming_disconnect. This can for example be used with most streaming hosts' "
 					"command buffers that are performed before streaming and after streaming stopped.",
-					L"Andvanced power options", MB_OK | MB_ICONINFORMATION);
+					L"Advanced power options", MB_OK | MB_ICONINFORMATION);
 			}
 			// explain the multi-monitor conf
 			else if (wParam == IDC_SYSLINK6)

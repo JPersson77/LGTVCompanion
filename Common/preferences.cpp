@@ -266,7 +266,7 @@ Preferences::Preferences(std::wstring configuration_file_name)
 					if (!j.empty() && j.is_number_integer())
 					{
 						int end_mode = j.get<int>();
-						if (end_mode >= PREFS_REMOTE_END_POWER_ON && end_mode <= PREFS_REMOTE_END_RESTORE)
+						if (end_mode >= PREFS_REMOTE_END_DEFAULT && end_mode <= PREFS_REMOTE_END_RESTORE)
 							remote_streaming_host_end_mode_ = end_mode;	// ignore out-of-range values, keep the default
 					}
 					// External API
