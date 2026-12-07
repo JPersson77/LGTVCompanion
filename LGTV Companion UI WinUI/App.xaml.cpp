@@ -41,7 +41,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR lpCmdLine, int)
 	}
 	if (ServiceClient::MessageDaemonIdle(command_line))
 		return 0;
-	if (ServiceClient::ForwardToRunningInstance(command_line))
+	// started from the "new version" notification: show the update check, here or in the running UI
+	bool show_updates = command_line == SHOW_UPDATES_COMMAND;
+	if (show_updates)
+	{
+		if (ServiceClient::ShowUpdatesInRunningInstance())
+			return 0;
+		command_line.clear();
+	}
+	else if (ServiceClient::ForwardToRunningInstance(command_line))
 		return 0;
 
 	AppState& state = AppState::Get();
@@ -57,6 +65,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR lpCmdLine, int)
 			matched = true;
 	if (!matched)
 		state.prefs.topology_support_ = false;
+
+	state.pendingUpdateCheck = show_updates;
 
 	WSADATA wsa{};
 	WSAStartup(MAKEWORD(2, 2), &wsa);

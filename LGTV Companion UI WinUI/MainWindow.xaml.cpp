@@ -70,7 +70,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		state.navigate = [this](std::wstring const& page, int parameter) { Navigate(page, parameter); };
 		state.checkVersion = [this]() { CheckVersionAsync(); };
 
-		Navigate(L"devices", -1);
+		Navigate(state.pendingUpdateCheck ? L"about" : L"devices", -1);
 		if (state.prefs.updater_mode_ != PREFS_UPDATER_OFF)
 			CheckVersionAsync();
 	}
@@ -95,7 +95,17 @@ namespace winrt::LGTVCompanionUI::implementation
 				else if (cds->lpData)
 				{
 					std::wstring command_line = (wchar_t*)cds->lpData;
-					if (!command_line.empty())
+					if (command_line == SHOW_UPDATES_COMMAND)
+					{
+						// from the "new version" notification: not inside the message from the other process
+						self->DispatcherQueue().TryEnqueue([self, hwnd]()
+							{
+								AppState::Get().pendingUpdateCheck = true;
+								self->Navigate(L"about", -1, true);
+								SetForegroundWindow(hwnd);
+							});
+					}
+					else if (!command_line.empty())
 						ServiceClient::Get().SendCommandLine(command_line);
 				}
 			}
@@ -185,7 +195,8 @@ namespace winrt::LGTVCompanionUI::implementation
 	}
 	void MainWindow::OnUpdateClick(IInspectable const&, RoutedEventArgs const&)
 	{
-		helpers::LaunchUpdater();
+		AppState::Get().pendingUpdateCheck = true;
+		Navigate(L"about", -1, true);
 	}
 
 	IAsyncOperation<bool> MainWindow::ApplyAsync()

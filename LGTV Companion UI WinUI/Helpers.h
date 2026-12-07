@@ -44,7 +44,6 @@ namespace helpers
 	// executable, or the one above it when the UI is installed in its own subfolder
 	std::wstring InstallFolder();
 	void OpenLink(std::wstring const& url);
-	void LaunchUpdater();
 
 	bool IsValidIp(std::wstring const& ip);
 	// Parses one MAC address per line. Returns false and sets error when a line is not a MAC address.
@@ -60,8 +59,20 @@ namespace helpers
 	// Strings in the system event log (event 1074) that are not known restart or shutdown words
 	std::vector<std::string> UnknownEventLogStrings(std::vector<std::string> const& known);
 
+	// The latest published release. reachable is false when GitHub could not be read. Blocking.
+	struct ReleaseInfo
+	{
+		bool reachable = false;
+		bool newer = false;				// newer than this build
+		std::wstring version;			// the release tag, e.g. "v5.7.1"
+		std::wstring notes;
+		std::wstring download_url;		// the installer for this architecture, empty when there is none
+	};
+	ReleaseInfo LatestRelease();
 	// True when a newer release than this build is published. Blocking.
 	bool IsNewVersionAvailable();
+	// Downloads the installer to the temporary folder and starts it. Blocking.
+	bool DownloadAndRunInstaller(std::wstring const& url);
 
 	// The people who contributed to the project, most contributions first (bots left out).
 	// Empty when GitHub cannot be reached. Blocking.

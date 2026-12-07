@@ -142,6 +142,21 @@ bool ServiceClient::ForwardToRunningInstance(std::wstring const& command_line)
 	SendMessage(target, WM_COPYDATA, NULL, (LPARAM)&cds);
 	return true;
 }
+bool ServiceClient::ShowUpdatesInRunningInstance()
+{
+	HWND target = findUiWindow();
+	wchar_t name[64]{};
+	// the Win32 configuration UI has the same title and would pass the text on to the service
+	if (!target || !GetClassName(target, name, 64) || std::wstring(name) != L"WinUIDesktopWin32WindowClass")
+		return false;
+	std::wstring command = SHOW_UPDATES_COMMAND;
+	COPYDATASTRUCT cds{};
+	cds.dwData = NOTIFY_NEW_COMMANDLINE;
+	cds.cbData = (DWORD)((command.size() + 1) * sizeof(wchar_t));
+	cds.lpData = (PVOID)command.c_str();
+	SendMessage(target, WM_COPYDATA, NULL, (LPARAM)&cds);
+	return true;
+}
 void ServiceClient::PrepareForUninstall()
 {
 	PostMessage(HWND_BROADCAST, RegisterWindowMessage(CUSTOM_MESSAGE_CLOSE), NULL, NULL);

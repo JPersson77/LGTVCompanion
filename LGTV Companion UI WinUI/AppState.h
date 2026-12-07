@@ -12,6 +12,7 @@ struct AppState
 	bool dirty = false;
 	bool repairPromptAccepted = false;	// the re-pairing prompt was answered with Yes
 	bool newVersionAvailable = false;
+	bool pendingUpdateCheck = false;	// the About page looks for an update when it opens
 	HWND hwnd = nullptr;
 
 	// Set by the main window
