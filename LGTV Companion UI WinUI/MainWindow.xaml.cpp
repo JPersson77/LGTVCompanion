@@ -32,6 +32,7 @@ namespace
 		if (page == L"scripting") return xaml_typename<LGTVCompanionUI::ScriptingPage>();
 		if (page == L"logs") return xaml_typename<LGTVCompanionUI::LogsPage>();
 		if (page == L"about") return xaml_typename<LGTVCompanionUI::AboutPage>();
+		if (page == L"guide") return xaml_typename<LGTVCompanionUI::GuidePage>();
 		return xaml_typename<LGTVCompanionUI::DevicesPage>();
 	}
 }
@@ -137,8 +138,9 @@ namespace winrt::LGTVCompanionUI::implementation
 		current_page_ = page;
 		current_parameter_ = parameter;
 
-		// a device page belongs to Devices in the navigation pane
-		std::wstring tag = page == L"device" ? L"devices" : page;
+		// a device page and the configuration guide belong to Devices in the navigation pane
+		bool under_devices = page == L"device" || page == L"guide";
+		std::wstring tag = under_devices ? L"devices" : page;
 		selecting_ = true;
 		auto select = [&](Windows::Foundation::Collections::IVector<IInspectable> const& items)
 		{
@@ -151,7 +153,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		select(Nav().FooterMenuItems());
 		selecting_ = false;
 
-		AppTitleBar().IsBackButtonVisible(page == L"device");
+		AppTitleBar().IsBackButtonVisible(under_devices);
 		if (reload)
 			ContentFrame().Navigate(pageType(page), box_value(parameter), Media::Animation::SuppressNavigationTransitionInfo());
 		else

@@ -130,6 +130,7 @@
     <Page Include="ScriptingPage.xaml" />
     <Page Include="LogsPage.xaml" />
     <Page Include="AboutPage.xaml" />
+    <Page Include="GuidePage.xaml" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
@@ -166,6 +167,9 @@
     </ClInclude>
     <ClInclude Include="AboutPage.xaml.h">
       <DependentUpon>AboutPage.xaml</DependentUpon>
+    </ClInclude>
+    <ClInclude Include="GuidePage.xaml.h">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
     </ClInclude>
     <ClInclude Include="AppState.h" />
     <ClInclude Include="ServiceClient.h" />
@@ -217,6 +221,9 @@
     </ClCompile>
     <ClCompile Include="AboutPage.xaml.cpp">
       <DependentUpon>AboutPage.xaml</DependentUpon>
+    </ClCompile>
+    <ClCompile Include="GuidePage.xaml.cpp">
+      <DependentUpon>GuidePage.xaml</DependentUpon>
     </ClCompile>
     <ClCompile Include="AppState.cpp" />
     <ClCompile Include="ServiceClient.cpp" />
@@ -278,6 +285,10 @@
     <Midl Include="AboutPage.idl">
       <SubType>Code</SubType>
       <DependentUpon>AboutPage.xaml</DependentUpon>
+    </Midl>
+    <Midl Include="GuidePage.idl">
+      <SubType>Code</SubType>
+      <DependentUpon>GuidePage.xaml</DependentUpon>
     </Midl>
   </ItemGroup>
   <ItemGroup>

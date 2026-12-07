@@ -336,6 +336,12 @@ namespace winrt::LGTVCompanionUI::implementation
 		Rebuild();
 	}
 
+	void DevicesPage::OnGuideClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		AppState& state = AppState::Get();
+		if (state.navigate)
+			state.navigate(L"guide", -1);
+	}
 	fire_and_forget DevicesPage::OnDonateClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		auto strong = get_strong();
