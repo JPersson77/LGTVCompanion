@@ -169,6 +169,7 @@
     </ClInclude>
     <ClInclude Include="AppState.h" />
     <ClInclude Include="ServiceClient.h" />
+    <ClInclude Include="DeviceScanner.h" />
     <ClInclude Include="Dialogs.h" />
     <ClInclude Include="Helpers.h" />
     <ClInclude Include="..\Common\common_app_define.h" />
@@ -218,6 +219,7 @@
     </ClCompile>
     <ClCompile Include="AppState.cpp" />
     <ClCompile Include="ServiceClient.cpp" />
+    <ClCompile Include="DeviceScanner.cpp" />
     <ClCompile Include="Dialogs.cpp" />
     <ClCompile Include="Helpers.cpp" />
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
