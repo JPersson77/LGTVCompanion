@@ -62,4 +62,11 @@ namespace helpers
 
 	// True when a newer release than this build is published. Blocking.
 	bool IsNewVersionAvailable();
+
+	// The people who contributed to the project, most contributions first (bots left out).
+	// Empty when GitHub cannot be reached. Blocking.
+	constexpr wchar_t CONTRIBUTORS_API_LINK[] = L"https://api.github.com/repos/JPersson77/LGTVCompanion/contributors?per_page=100";
+	constexpr wchar_t CONTRIBUTORS_LINK[] = L"https://github.com/JPersson77/LGTVCompanion/graphs/contributors";
+	struct Contributor { std::wstring login; std::wstring avatar_url; };
+	std::vector<Contributor> FetchContributors();
 }
