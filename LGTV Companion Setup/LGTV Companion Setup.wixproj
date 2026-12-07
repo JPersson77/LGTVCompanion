@@ -8,9 +8,11 @@
   </PropertyGroup>
   <PropertyGroup>
     <OutputName>$(MSBuildProjectName) $(Platform)</OutputName>
+    <DefineConstants>$(DefineConstants);WinUIDir=$(MSBuildProjectDirectory)\..\$(Platform)\$(Configuration)\LGTV Companion UI WinUI\</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <SuppressIces>ICE91</SuppressIces>
+    <!--ICE03: a few language resources (.mui) of the Windows App Runtime carry a language id that Windows Installer does not know-->
+    <SuppressIces>ICE91;ICE03</SuppressIces>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="LGTVCdaemon.xml" />
@@ -29,17 +31,18 @@
       <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
       <RefTargetDir>INSTALLFOLDER</RefTargetDir>
     </ProjectReference>
-    <ProjectReference Include="..\LGTV Companion UI\LGTV Companion UI.vcxproj">
-      <Name>LGTV Companion UI</Name>
-      <Project>{d44c1e2c-666d-4193-8d7d-c0663a4df277}</Project>
-      <Private>True</Private>
-      <DoNotHarvest>True</DoNotHarvest>
-      <RefProjectOutputGroups>Binaries;Content;Satellites</RefProjectOutputGroups>
-      <RefTargetDir>INSTALLFOLDER</RefTargetDir>
-    </ProjectReference>
     <ProjectReference Include="..\LGTV Companion Updater\LGTV Companion Updater.vcxproj" />
     <ProjectReference Include="..\LGTV Companion User\LGTV Companion User.vcxproj" />
+    <!--The configuration UI. Referenced so that it is built first. Its files are taken from its output folder (WinUIDir), see Product.wxs-->
+    <ProjectReference Include="..\LGTV Companion UI WinUI\LGTV Companion UI WinUI.vcxproj" />
   </ItemGroup>
+  <!--WiX stops with WIX0001 (Sequence contains more than one matching element) when it turns the outputs
+      of the WinUI project into bind paths and variables. They are not needed: leave them out.-->
+  <Target Name="IgnoreWinUIProjectOutputs" BeforeTargets="_ConvertResolvedProjectReferencesIntoWixConstructs">
+    <ItemGroup>
+      <_WixResolvedProjectReference Remove="@(_WixResolvedProjectReference)" Condition="$([System.String]::new('%(_WixResolvedProjectReference.MSBuildSourceProjectFile)').Contains('LGTV Companion UI WinUI'))" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <PackageReference Include="WixToolset.Util.wixext" Version="6.0.0" />
     <PackageReference Include="WixToolset.UI.wixext" Version="6.0.0" />
