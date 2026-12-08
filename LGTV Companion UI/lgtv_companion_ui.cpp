@@ -2161,10 +2161,10 @@ LRESULT CALLBACK WndOptionsProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM l
 					"media players, production software or your web browser, In short, and simplified, this option is a more aggressively configured screen and "
 					"power saver. \n\n"
 					"The option to support remote streaming hosts will power off or blank the screen of managed devices while the system is acting as streaming host or being remoted into. Supported "
-					"hosts include Nvidia gamestream, Moonlight, Sunshine, Apollo, Steam Link and RDP. \n\nPlease note that the devices will remain powered off / blanked until the remote connection is disconnected. \n\n"
+					"hosts include Nvidia gamestream, Moonlight, Sunshine, Apollo, Vibepollo, Steam Link and RDP. \n\nPlease note that the devices will remain powered off / blanked until the remote connection is disconnected. \n\n"
 					"When screen is powered off during streaming it is possible to select power state when streaming ends. \"Follow Windows\" adhers to windows current power state, \"Power Off\" sets power state to OFF, \"Restore\" will restore the power state that was active when streaming started. "
 					"Please note that this feature will not work for all configurations, and particularly for the login screen after RDP.\n\n"
-					"NOTE! Support for detecting Sunshine/Apollo require Sunshine/Apollo to be installed (i.e. not portable) and Sunshine/Apollo logging level be at minimum on level \"Info\" (default)\n\n"
+					"NOTE! Support for detecting Sunshine/Apollo/Vibepoll require them to be installed (i.e. not portable) and the logging level be at minimum on level \"Info\" (default)\n\n"
 					"NOTE! The user can manually force LGTV Companion to detect a connection or disconnect with CLI-commands: -streaming_connect and -streaming_disconnect. This can for example be used with most streaming hosts' "
 					"command buffers that are performed before streaming and after streaming stopped.",
 					L"Advanced power options", MB_OK | MB_ICONINFORMATION);
