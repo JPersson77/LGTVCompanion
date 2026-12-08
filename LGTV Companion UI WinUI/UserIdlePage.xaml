@@ -2,12 +2,112 @@
 <Page
     x:Class="LGTVCompanionUI.UserIdlePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Placeholder: the content of this page is added in a later change -->
-    <Grid Padding="{StaticResource PagePadding}">
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-            <TextBlock Text="User idle mode" Style="{StaticResource PageTitleStyle}" />
-            <TextBlock Text="This page is not available yet." Style="{StaticResource RowDescriptionStyle}" />
-        </StackPanel>
-    </Grid>
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    PreviewKeyDown="OnPageKeyDown">
+    <ScrollViewer>
+        <Grid Padding="{StaticResource PagePadding}">
+            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+                <TextBlock Text="User idle mode" Style="{StaticResource PageTitleStyle}" />
+
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Automatic user idle mode management" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <TextBlock Text="Blank the TV screen when nobody has used the PC for a while, to protect against burn-in" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="IdleSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnIdleToggled" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource SubRowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Activate screen blanking after (minutes idle)" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <NumberBox x:Name="DelayBox" Grid.Column="1" MinWidth="140" Minimum="1" Maximum="240" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource SubRowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Mute built-in speakers when the screen is blanked" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="MuteSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource SubRowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Disable fallback input detection" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Advanced. Only if idle mode never triggers on your system" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="FallbackSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="idle" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+
+                <TextBlock Text="Always disable screen blanking when" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}" Padding="16,8,16,8">
+                    <StackPanel>
+                        <CheckBox x:Name="FullscreenCheck" Content="An application is showing in fullscreen" Click="OnToggled" />
+                        <CheckBox x:Name="VideoCheck" Content="A web browser is playing a video, but only when the browser" Click="OnToggled" />
+                        <CheckBox x:Name="VideoForegroundCheck" Content="is in the foreground, or" Margin="28,0,0,0" Click="OnToggled" />
+                        <CheckBox x:Name="VideoFullscreenCheck" Content="is fullscreen" Margin="28,0,0,0" Click="OnToggled" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Process control" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Disable screen blanking while these programs are running" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Wildcards (*) are allowed in the executable name" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <Button x:Name="AddProgramButton" Grid.Column="1" Content="Add program" VerticalAlignment="Center" Click="OnAddProgramClick" />
+                            <ToggleSwitch x:Name="ProcessSwitch" Grid.Column="2" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Enable detailed process control" />
+                        </Grid>
+                        <StackPanel x:Name="ProcessList" />
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="process" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+
+                <TextBlock Text="Ignored keys" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Key presses that don't count as activity" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="KeysHint" Text="User idle mode stays active when these keys are pressed" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <Button x:Name="AddKeyButton" Grid.Column="1" Content="Add key" VerticalAlignment="Center" Click="OnAddKeyClick" />
+                            <ToggleSwitch x:Name="KeysSwitch" Grid.Column="2" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Ignore keys" />
+                        </Grid>
+                        <VariableSizedWrapGrid x:Name="KeyList" Orientation="Horizontal" ItemWidth="170" ItemHeight="40" Margin="16,0,16,12" />
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="keys" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>

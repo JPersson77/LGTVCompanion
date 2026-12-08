@@ -3,11 +3,54 @@
     x:Class="LGTVCompanionUI.LogsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Placeholder: the content of this page is added in a later change -->
-    <Grid Padding="{StaticResource PagePadding}">
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-            <TextBlock Text="Logs" Style="{StaticResource PageTitleStyle}" />
-            <TextBlock Text="This page is not available yet." Style="{StaticResource RowDescriptionStyle}" />
-        </StackPanel>
-    </Grid>
+    <ScrollViewer>
+        <Grid Padding="{StaticResource PagePadding}">
+            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+                <TextBlock Text="Logs" Style="{StaticResource PageTitleStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Log level" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Set to Debug to capture issues when troubleshooting" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <ComboBox x:Name="LevelCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
+                                <ComboBoxItem Content="Off" />
+                                <ComboBoxItem Content="Info" />
+                                <ComboBoxItem Content="Warning" />
+                                <ComboBoxItem Content="Error" />
+                                <ComboBoxItem Content="Debug" />
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <HyperlinkButton Content="What's this?" Tag="logging" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+                <TextBlock Text="Log file" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="LogPathText" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" IsTextSelectionEnabled="True" />
+                            <Button Grid.Column="1" Content="Refresh" Click="OnRefreshClick" />
+                            <Button Grid.Column="2" Content="Open" Click="OnOpenClick" />
+                            <Button Grid.Column="3" Content="Clear" Click="OnClearClick" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <TextBox x:Name="LogText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                                 Height="420" BorderThickness="0" Background="Transparent" PlaceholderText="The log is empty."
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>
