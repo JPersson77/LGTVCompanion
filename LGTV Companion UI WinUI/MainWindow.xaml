@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="LGTVCompanionUI.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <TitleBar x:Name="AppTitleBar"
+                  Title="LGTV Companion"
+                  IsBackButtonVisible="False"
+                  IsPaneToggleButtonVisible="True"
+                  PaneToggleRequested="OnPaneToggleRequested"
+                  BackRequested="OnBackRequested">
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon.png" />
+            </TitleBar.IconSource>
+        </TitleBar>
+
+        <NavigationView x:Name="Nav"
+                        Grid.Row="1"
+                        IsBackButtonVisible="Collapsed"
+                        IsSettingsVisible="False"
+                        IsPaneToggleButtonVisible="False"
+                        OpenPaneLength="260"
+                        SelectionChanged="OnSelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Devices" Tag="devices">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="General" Tag="general">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="User idle mode" Tag="idle">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE708;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Multi-monitor" Tag="topology">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F9;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Remote streaming" Tag="streaming">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xEC15;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Scripting &amp; API" Tag="scripting">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE943;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="Logs" Tag="logs">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A5;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="About" Tag="about">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE946;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Shown on every page: a new version, and the changes that are not applied yet -->
+                <Grid Margin="36,0,36,0">
+                    <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Spacing="8">
+                        <InfoBar x:Name="UpdateBar"
+                                 Margin="0,16,0,0"
+                                 IsOpen="False"
+                                 Severity="Success"
+                                 Title="A new version is available.">
+                            <InfoBar.ActionButton>
+                                <Button Content="Update" Click="OnUpdateClick" />
+                            </InfoBar.ActionButton>
+                        </InfoBar>
+
+                        <Border x:Name="ChangesBar"
+                                Margin="0,16,0,0"
+                                Visibility="Collapsed"
+                                Padding="16,10,16,10"
+                                Background="{ThemeResource SystemFillColorAttentionBackgroundBrush}"
+                                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{ThemeResource ControlCornerRadius}">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE946;" Foreground="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap">
+                                    <Run x:Name="ChangesTitle" FontWeight="SemiBold" Text="You have changes that aren't applied yet." />
+                                    <Run x:Name="ChangesMessage" Text="Applying restarts the LGTV Companion service." />
+                                </TextBlock>
+                                <ProgressRing x:Name="ApplyProgress" Grid.Column="2" IsActive="False" Width="20" Height="20" VerticalAlignment="Center" />
+                                <Button x:Name="DiscardButton" Grid.Column="3" Content="Discard" Click="OnDiscardClick" />
+                                <Button x:Name="ApplyButton" Grid.Column="4" Content="Apply" Style="{StaticResource AccentButtonStyle}" Click="OnApplyClick" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <Frame x:Name="ContentFrame" Grid.Row="1" />
+            </Grid>
+        </NavigationView>
+    </Grid>
+</Window>
