@@ -20,6 +20,7 @@
 #include "../Common/ipc_v2.h"
 #include "../Common/preferences.h"
 #include "../Common/tools.h"
+#include "../Common/window_theme.h"
 #include <stdlib.h>
 #include <fstream>
 #include <thread>
@@ -167,6 +168,8 @@ UINT							custom_daemon_unidle_message;
 UINT							custom_updater_close_message;
 UINT							manual_user_idle_mode = 0;
 HBRUSH                          h_backbrush;
+window_theme::Theme             theme;
+std::vector<RECT>               cards;      // the rounded cards drawn behind the text boxes
 time_t							time_of_last_topology_change = 0;
 DWORD							time_of_last_raw_input = 0;
 DWORD							time_of_last_mouse_sample = 0;
@@ -268,7 +271,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	}
 
 	// create main window (dialog)
-	h_backbrush = CreateSolidBrush(0x00ffffff);
+	theme = window_theme::create();	// follows the light or dark app theme of Windows
+	h_backbrush = theme.brush;
 	HICON h_icon = LoadIcon(h_instance, MAKEINTRESOURCE(IDI_ICON1));
 	window_title = APPNAME_FULL;
 	window_title += L" v";
@@ -351,7 +355,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 
 	//clean up
 	p_pipe_client->terminate();
-	DeleteObject(h_backbrush);
+	window_theme::destroy(theme);
 	UnregisterSuspendResumeNotification(rsrn);
 	UnregisterPowerSettingNotification(rpsn);
 	if (dev_notify)
@@ -408,6 +412,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_INITDIALOG:
 	{
 		SetCurrentProcessExplicitAppUserModelID(L"JPersson.LGTVCompanion.18");
+		window_theme::apply(hWnd, theme);
 		SetWindowPos(hWnd, NULL, 0, 0, 480, 300, SWP_NOMOVE );
 		PostMessage(hWnd, APP_SET_MESSAGEFILTER, NULL, NULL);
 
@@ -1006,13 +1011,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		int height = HIWORD(lParam);
 
 		// Adjust the size of the edit control
-		SetWindowPos(GetDlgItem(hWnd, IDC_EDIT), nullptr, 0, 0, width, height - 64, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_EDIT3), nullptr, 10, height - 28, 120, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON2), nullptr, width - 100, height - 28, 90, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_TESTBUTTON), nullptr, width - 100, height - 60, 90, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_DESC), nullptr, 10, height - 60, 120, 32, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), nullptr, 140, height - 60, 160, 20, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_JITTER), nullptr, 140, height - 35, 160, 20, SWP_NOZORDER);
+		// the log and the idle counter are text boxes inside rounded cards
+		RECT log_card = { 12, 12, width - 12, height - 86 };
+		RECT idle_card = { 12, height - 40, 132, height - 10 };
+		cards = { log_card, idle_card };
+		window_theme::placeInCard(GetDlgItem(hWnd, IDC_EDIT), log_card, 8, 6);
+		window_theme::placeInCard(GetDlgItem(hWnd, IDC_EDIT3), idle_card, 8, 6);
+		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON2), nullptr, width - 102, height - 40, 90, 30, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_TESTBUTTON), nullptr, width - 102, height - 76, 90, 30, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_DESC), nullptr, 12, height - 78, 124, 34, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), nullptr, 144, height - 72, 160, 20, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_JITTER), nullptr, 144, height - 44, 160, 20, SWP_NOZORDER);
+		InvalidateRect(hWnd, NULL, TRUE);
 		break;
 	}
 	case WM_GETMINMAXINFO: {
@@ -1056,14 +1066,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		copydata_mutex_.unlock();
 		return true;
 	}break;
-	case WM_CTLCOLORSTATIC:
+	case WM_DRAWITEM:
 	{
-		HDC hdcStatic = (HDC)wParam;
-		//		if ((HWND)lParam == GetDlgItem(hWnd, IDC_CHECK_ENABLE))
-		{
-			SetBkMode(hdcStatic, TRANSPARENT);
-		}
-		return(INT_PTR)h_backbrush;
+		return window_theme::onDrawItem(lParam, theme);
+	}break;
+	case WM_CTLCOLORSTATIC:
+	case WM_CTLCOLOREDIT:
+	case WM_CTLCOLORBTN:
+	{
+		if ((HWND)lParam == GetDlgItem(hWnd, IDC_EDIT3))	// the idle counter is a label inside a card
+			return window_theme::onCardCtlColor((HDC)wParam, theme);
+		return window_theme::onCtlColor((HDC)wParam, (HWND)lParam, theme);
 	}break;
 	case WM_PAINT:
 	{
@@ -1084,6 +1097,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		SelectObject(backbuffDC, backbuffer);
 
 		FillRect(backbuffDC, &rc, (HBRUSH)h_backbrush);
+		for (auto const& card : cards)
+			window_theme::paintCard(backbuffDC, card, theme);
 
 		BitBlt(hdc, 0, 0, width, height, backbuffDC, 0, 0, SRCCOPY);
 		RestoreDC(backbuffDC, savedDC);
