@@ -1,8 +1,0 @@
-namespace LGTVCompanionUI
-{
-    [default_interface]
-    runtimeclass LogsPage : Microsoft.UI.Xaml.Controls.Page
-    {
-        LogsPage();
-    }
-}

@@ -1,8 +1,0 @@
-namespace LGTVCompanionUI
-{
-    [default_interface]
-    runtimeclass DevicesPage : Microsoft.UI.Xaml.Controls.Page
-    {
-        DevicesPage();
-    }
-}

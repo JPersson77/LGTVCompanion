@@ -1,8 +1,0 @@
-namespace LGTVCompanionUI
-{
-    [default_interface]
-    runtimeclass UserIdlePage : Microsoft.UI.Xaml.Controls.Page
-    {
-        UserIdlePage();
-    }
-}
