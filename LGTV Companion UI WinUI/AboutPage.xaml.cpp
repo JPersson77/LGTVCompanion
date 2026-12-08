@@ -22,10 +22,75 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		InitializeComponent();
 		VersionText().Text(hstring(std::wstring(L"Version ") + APP_VERSION));
+
+		AppState& state = AppState::Get();
+		if (state.pendingUpdateCheck || state.newVersionAvailable)
+		{
+			state.pendingUpdateCheck = false;
+			CheckForUpdateAsync();
+		}
 	}
 	void AboutPage::OnCheckUpdatesClick(IInspectable const&, RoutedEventArgs const&)
 	{
-		helpers::LaunchUpdater();
+		CheckForUpdateAsync();
+	}
+	void AboutPage::ShowUpdateStatus(hstring const& text, bool busy)
+	{
+		update_busy_ = busy;
+		UpdatePanel().Visibility(Visibility::Visible);
+		UpdateStatus().Text(text);
+		UpdateProgress().IsActive(busy);
+		UpdateProgress().Visibility(busy ? Visibility::Visible : Visibility::Collapsed);
+		CheckUpdatesButton().IsEnabled(!busy);
+		UpdateButton().IsEnabled(!busy);
+	}
+	// Looks for a newer release and shows it here, with its release notes
+	fire_and_forget AboutPage::CheckForUpdateAsync()
+	{
+		if (update_busy_)
+			co_return;
+		auto strong = get_strong();
+		UpdateButton().Visibility(Visibility::Collapsed);
+		UpdateNotesScroller().Visibility(Visibility::Collapsed);
+		ShowUpdateStatus(L"Looking for an updated version...", true);
+
+		auto dispatcher = DispatcherQueue();
+		co_await winrt::resume_background();
+		helpers::ReleaseInfo release = helpers::LatestRelease();
+		co_await helpers::ResumeForeground(dispatcher);
+
+		if (!release.reachable)
+		{
+			ShowUpdateStatus(L"Could not check for updates. Please check the internet connection and try again.", false);
+			co_return;
+		}
+		AppState::Get().newVersionAvailable = release.newer;
+		if (!release.newer)
+		{
+			ShowUpdateStatus(L"There is currently no updated version available.", false);
+			co_return;
+		}
+		update_url_ = release.download_url;
+		UpdateNotes().Text(hstring(release.notes));
+		UpdateNotesScroller().Visibility(release.notes.empty() ? Visibility::Collapsed : Visibility::Visible);
+		UpdateButton().Visibility(update_url_.empty() ? Visibility::Collapsed : Visibility::Visible);
+		ShowUpdateStatus(hstring(std::wstring(APPNAME) + L" " + release.version + L" is available for download."), false);
+	}
+	// Downloads the installer of the new version and starts it. The installer closes this window.
+	fire_and_forget AboutPage::OnUpdateClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		if (update_busy_ || update_url_.empty())
+			co_return;
+		auto strong = get_strong();
+		ShowUpdateStatus(L"Downloading the installer - please wait...", true);
+
+		std::wstring url = update_url_;
+		auto dispatcher = DispatcherQueue();
+		co_await winrt::resume_background();
+		bool started = helpers::DownloadAndRunInstaller(url);
+		co_await helpers::ResumeForeground(dispatcher);
+
+		ShowUpdateStatus(started ? L"The installer has been started." : L"The installer could not be downloaded. Please try again, or download it from the releases page.", false);
 	}
 	void AboutPage::OnDiscordClick(IInspectable const&, RoutedEventArgs const&)
 	{

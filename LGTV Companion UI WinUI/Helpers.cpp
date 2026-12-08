@@ -35,12 +35,6 @@ namespace helpers
 	{
 		ShellExecute(NULL, L"open", url.c_str(), NULL, NULL, SW_SHOW);
 	}
-	void LaunchUpdater()
-	{
-		std::wstring folder = InstallFolder();
-		std::wstring exe = folder + L"LGTVupdater.exe";
-		ShellExecute(NULL, L"open", exe.c_str(), NULL, folder.c_str(), SW_SHOW);
-	}
 	bool IsValidIp(std::wstring const& ip)
 	{
 		IN_ADDR address{};
@@ -246,28 +240,67 @@ namespace helpers
 		catch (std::exception const&) { contributors.clear(); }
 		return contributors;
 	}
-	bool IsNewVersionAvailable()
+	ReleaseInfo LatestRelease()
 	{
+		ReleaseInfo release;
 		std::string body = download(VERSIONCHECKLINK);
 		if (body.empty())
-			return false;
+			return release;
 		try
 		{
 			nlohmann::json json = nlohmann::json::parse(body);
 			if (!json.is_object() || !json.value("tag_name", nlohmann::json()).is_string())
-				return false;
+				return release;
+			std::string tag = json["tag_name"].get<std::string>();
 			std::vector<std::string> local = tools::stringsplit(tools::narrow(APP_VERSION), ".");
-			std::vector<std::string> remote = tools::stringsplit(json["tag_name"].get<std::string>(), "v.");
+			std::vector<std::string> remote = tools::stringsplit(tag, "v.");
 			if (local.size() < 3 || remote.size() < 3)
-				return false;
+				return release;
+			release.reachable = true;
+			release.version = tools::widen(tag);
 			for (int i = 0; i < 3; i++)
 			{
 				int l = atoi(local[i].c_str()), r = atoi(remote[i].c_str());
 				if (r != l)
-					return r > l;
+				{
+					release.newer = r > l;
+					break;
+				}
+			}
+			if (json.value("body", nlohmann::json()).is_string())
+				release.notes = tools::widen(json["body"].get<std::string>());
+			if (json.value("assets", nlohmann::json()).is_array())
+			{
+				for (auto const& asset : json["assets"])
+				{
+					if (!asset.is_object() || !asset.value("browser_download_url", nlohmann::json()).is_string())
+						continue;
+					std::string url = asset["browser_download_url"].get<std::string>();
+#if defined _M_ARM64
+					if (tools::tolower(url).find("arm64") != std::string::npos)
+#else
+					if (tools::tolower(url).find("x64") != std::string::npos)
+#endif
+						release.download_url = tools::widen(url);
+				}
 			}
 		}
-		catch (std::exception const&) {}
-		return false;
+		catch (std::exception const&) { release = ReleaseInfo(); }
+		return release;
+	}
+	bool IsNewVersionAvailable()
+	{
+		return LatestRelease().newer;
+	}
+	bool DownloadAndRunInstaller(std::wstring const& url)
+	{
+		wchar_t temp[MAX_PATH]{};
+		if (url.empty() || !GetTempPath(MAX_PATH, temp))
+			return false;
+		std::wstring installer = std::wstring(temp) + L"LGTVCinstaller." + std::to_wstring(time(0)) + L".msi";
+		if (FAILED(URLDownloadToFile(NULL, url.c_str(), installer.c_str(), 0, NULL)))
+			return false;
+		std::wstring arguments = L"/i \"" + installer + L"\"";
+		return (INT_PTR)ShellExecute(NULL, L"open", L"msiexec", arguments.c_str(), temp, SW_NORMAL) > 32;
 	}
 }

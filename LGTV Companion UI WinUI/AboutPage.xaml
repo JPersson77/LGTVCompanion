@@ -20,8 +20,24 @@
                                 <TextBlock Text="LGTV Companion" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock x:Name="VersionText" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <Button Grid.Column="2" Content="Check for updates" VerticalAlignment="Center" Click="OnCheckUpdatesClick" />
+                            <Button x:Name="CheckUpdatesButton" Grid.Column="2" Content="Check for updates" VerticalAlignment="Center" Click="OnCheckUpdatesClick" />
                         </Grid>
+                        <StackPanel x:Name="UpdatePanel" Visibility="Collapsed">
+                            <Border Style="{StaticResource RowDividerStyle}" />
+                            <StackPanel Padding="16,12,16,12" Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <ProgressRing x:Name="UpdateProgress" IsActive="False" Visibility="Collapsed" Width="18" Height="18" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="UpdateStatus" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ScrollViewer x:Name="UpdateNotesScroller" Visibility="Collapsed" MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="UpdateNotes" Style="{StaticResource RowDescriptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,0,16,0" />
+                                </ScrollViewer>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button x:Name="UpdateButton" Content="Update" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="OnUpdateClick" />
+                                    <HyperlinkButton Content="Releases and changelog" NavigateUri="https://github.com/JPersson77/LGTVCompanion/releases" VerticalAlignment="Center" Padding="0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <StackPanel Padding="16,12,16,12" Spacing="4">
                             <TextBlock Text="Controls LG webOS TVs and displays from the PC: power them on and off with the PC, blank the screen when idle, and more." Style="{StaticResource RowTitleStyle}" />

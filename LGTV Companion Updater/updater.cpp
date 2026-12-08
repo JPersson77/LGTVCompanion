@@ -71,6 +71,35 @@ UINT							custom_updater_update_message;
 UINT							custom_updater_focus_message;
 UINT							custom_updater_close_message;
 
+// Opens the update page of the configuration UI. False when it cannot be started.
+static bool openUpdatesInConfigurationUi()
+{
+	TCHAR buffer[MAX_PATH] = { 0 };
+	if (!GetModuleFileName(NULL, buffer, MAX_PATH))
+		return false;
+	std::wstring folder = buffer;
+	folder = folder.substr(0, folder.find_last_of(L"\\/") + 1);
+	std::wstring exe = folder + L"LGTV Companion.exe";
+	if (GetFileAttributes(exe.c_str()) == INVALID_FILE_ATTRIBUTES)
+		return false;
+	return (INT_PTR)ShellExecute(NULL, L"open", exe.c_str(), L"-updates", folder.c_str(), SW_SHOW) > 32;
+}
+// A click on the "new version" notification
+static void onNewVersionToastActivated()
+{
+	if (work != VERSION_CHECK)
+		return;
+	if (openUpdatesInConfigurationUi())
+	{
+		PostMessage(h_main_wnd, WM_CLOSE, NULL, NULL);
+		return;
+	}
+	ShowWindow(h_main_wnd, SW_SHOW);
+	work = SHOW_UI;
+	PostMessage(h_main_wnd, APP_NEW_VERSION, NULL, NULL);
+	PostMessage(h_main_wnd, APP_FOCUS_WINDOW, NULL, NULL);
+}
+
 class WinToastHandler : public WinToastLib::IWinToastHandler
 {
 public:
@@ -78,22 +107,10 @@ public:
 	void toastActivated() const override {
 	}
 	void toastActivated(int actionIndex) const override {
-		if(work == VERSION_CHECK)
-		{
-			ShowWindow(h_main_wnd, SW_SHOW);
-			work = SHOW_UI;
-			PostMessage(h_main_wnd, APP_NEW_VERSION, NULL, NULL);
-			PostMessage(h_main_wnd, APP_FOCUS_WINDOW, NULL, NULL);
-		}
+		onNewVersionToastActivated();
 	}
 	void toastActivated(std::wstring response) const override {
-		if (work == VERSION_CHECK)
-		{
-			ShowWindow(h_main_wnd, SW_SHOW);
-			work = SHOW_UI;
-			PostMessage(h_main_wnd, APP_NEW_VERSION, NULL, NULL);
-			PostMessage(h_main_wnd, APP_FOCUS_WINDOW, NULL, NULL);
-		}
+		onNewVersionToastActivated();
 	}
 	void toastDismissed(WinToastDismissalReason state) const override {
 	}

@@ -4,6 +4,9 @@
 
 class IpcClient2;
 
+// Command line argument that opens the update check of the configuration UI
+constexpr wchar_t SHOW_UPDATES_COMMAND[] = L"-updates";
+
 // All communication with the LGTV Companion service and daemon goes through this class.
 class ServiceClient
 {
@@ -25,6 +28,8 @@ public:
 	static bool MessageDaemonIdle(std::wstring const& command_line);
 	static bool ForwardToRunningInstance(std::wstring const& command_line);
 	static void PrepareForUninstall();
+	// Opens the update check in a running WinUI configuration UI. False when there is none.
+	static bool ShowUpdatesInRunningInstance();
 
 private:
 	ServiceClient();
