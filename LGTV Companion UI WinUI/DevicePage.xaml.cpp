@@ -4,13 +4,181 @@
 #include "DevicePage.g.cpp"
 #endif
 
+#include "AppState.h"
+#include "Dialogs.h"
+#include "Strings.h"
+#include "../Common/tools.h"
+
 using namespace winrt;
+using namespace winrt::Windows::Foundation;
 using namespace winrt::Microsoft::UI::Xaml;
+using namespace winrt::Microsoft::UI::Xaml::Controls;
+
+namespace
+{
+	// order of the Wake-on-LAN radio buttons
+	constexpr int WAKE_METHODS[] = { WOL_TYPE_AUTO, WOL_TYPE_NETWORKBROADCAST, WOL_TYPE_IP, WOL_TYPE_SUBNETBROADCAST };
+}
 
 namespace winrt::LGTVCompanionUI::implementation
 {
 	DevicePage::DevicePage()
 	{
 		InitializeComponent();
+	}
+	void DevicePage::OnNavigatedTo(Navigation::NavigationEventArgs const& args)
+	{
+		index_ = unbox_value_or<int>(args.Parameter(), -1);
+		Load();
+	}
+
+	void DevicePage::Load()
+	{
+		AppState& state = AppState::Get();
+		if (index_ < 0 || index_ >= (int)state.prefs.devices_.size())
+			return;
+		Device const& device = state.prefs.devices_[index_];
+		loading_ = true;
+
+		TitleText().Text(device.name.empty() ? hstring(L"(no name)") : hstring(tools::widen(device.name)));
+		NameBox().Text(tools::widen(device.name));
+		IpBox().Text(tools::widen(device.ip));
+		MacBox().Text(helpers::JoinMacAddresses(device.mac_addresses));
+
+		int method = 0;
+		for (int i = 0; i < 4; i++)
+			if (WAKE_METHODS[i] == device.wake_method)
+				method = i;
+		WakeMethod().SelectedIndex(method);
+		SubnetBox().Text(tools::widen(device.subnet));
+
+		// a saved adapter that is not connected right now is still listed, so opening the page does not reset it
+		adapters_ = helpers::ListNetworkAdapters();
+		AdapterCombo().Items().Clear();
+		AdapterCombo().Items().Append(box_value(L"Automatic"));
+		int adapter = 0;
+		for (size_t i = 0; i < adapters_.size(); i++)
+		{
+			AdapterCombo().Items().Append(box_value(hstring(adapters_[i].name)));
+			if (adapters_[i].luid == device.network_interface_luid)
+				adapter = (int)i + 1;
+		}
+		if (device.network_interface_luid != 0 && adapter == 0)
+		{
+			adapters_.push_back({ L"(adapter not connected)", device.network_interface_luid });
+			AdapterCombo().Items().Append(box_value(hstring(adapters_.back().name)));
+			adapter = (int)adapters_.size();
+		}
+		AdapterCombo().SelectedIndex(adapter);
+
+		PersistenceCombo().SelectedIndex(std::clamp(device.persistent_connection_level, 0, 2));
+		FirmwareCombo().SelectedIndex(device.ssl ? 0 : 1);
+		HdmiCombo().SelectedIndex(std::clamp(device.sourceHdmiInput, 1, 4) - 1);
+		CheckInputSwitch().IsOn(device.check_hdmi_input_when_power_off);
+		SetInputSwitch().IsOn(device.set_hdmi_input_on_power_on);
+		DelayBox().Value(std::clamp(device.set_hdmi_input_on_power_on_delay, 0, 30));
+
+		UpdateEnabledControls();
+		loading_ = false;
+	}
+
+	void DevicePage::UpdateEnabledControls()
+	{
+		SubnetBox().IsEnabled(WakeMethod().SelectedIndex() == 3);
+		DelayBox().IsEnabled(SetInputSwitch().IsOn());
+	}
+
+	void DevicePage::Commit()
+	{
+		AppState& state = AppState::Get();
+		if (loading_ || index_ < 0 || index_ >= (int)state.prefs.devices_.size())
+			return;
+		Device& device = state.prefs.devices_[index_];
+		bool changed = false;
+		UpdateEnabledControls();
+
+		helpers::Set(device.name, tools::narrow(std::wstring(NameBox().Text())), changed);
+		TitleText().Text(device.name.empty() ? hstring(L"(no name)") : NameBox().Text());
+
+		std::wstring ip = std::wstring(IpBox().Text());
+		helpers::Set(device.ip, tools::narrow(ip), changed);
+		IpError().Visibility(helpers::IsValidIp(ip) ? Visibility::Collapsed : Visibility::Visible);
+
+		// MAC addresses are only taken over when every line is one
+		std::vector<std::string> macs;
+		std::wstring mac_error;
+		if (helpers::ParseMacAddresses(std::wstring(MacBox().Text()), macs, mac_error))
+		{
+			helpers::Set(device.mac_addresses, macs, changed);
+			if (macs.empty())
+				mac_error = L"At least one MAC address is needed.";
+		}
+		MacError().Text(mac_error);
+		MacError().Visibility(mac_error.empty() ? Visibility::Collapsed : Visibility::Visible);
+
+		int method = WakeMethod().SelectedIndex();
+		if (method >= 0 && method < 4)
+			helpers::Set(device.wake_method, WAKE_METHODS[method], changed);
+		if (device.wake_method == WOL_TYPE_SUBNETBROADCAST)
+			helpers::Set(device.subnet, tools::narrow(std::wstring(SubnetBox().Text())), changed);
+		else if (helpers::IsValidIp(ip))
+			helpers::Set(device.subnet, tools::getSubnetMask(device.ip), changed);
+
+		int adapter = AdapterCombo().SelectedIndex();
+		if (adapter >= 0)
+			helpers::Set(device.network_interface_luid, adapter == 0 ? 0ULL : adapters_[adapter - 1].luid, changed);
+
+		if (PersistenceCombo().SelectedIndex() >= 0)
+			helpers::Set(device.persistent_connection_level, PersistenceCombo().SelectedIndex(), changed);
+		if (FirmwareCombo().SelectedIndex() >= 0)
+			helpers::Set(device.ssl, FirmwareCombo().SelectedIndex() == 0, changed);
+		if (HdmiCombo().SelectedIndex() >= 0)
+			helpers::Set(device.sourceHdmiInput, HdmiCombo().SelectedIndex() + 1, changed);
+		helpers::Set(device.check_hdmi_input_when_power_off, CheckInputSwitch().IsOn(), changed);
+		helpers::Set(device.set_hdmi_input_on_power_on, SetInputSwitch().IsOn(), changed);
+		double delay = DelayBox().Value();
+		if (!std::isnan(delay))
+			helpers::Set(device.set_hdmi_input_on_power_on_delay, std::clamp((int)delay, 0, 30), changed);
+
+		if (changed)
+			state.MarkDirty();
+	}
+
+	void DevicePage::OnBackClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		AppState::Get().navigate(L"devices", -1);
+	}
+	void DevicePage::OnTextChanged(IInspectable const&, TextChangedEventArgs const&) { Commit(); }
+	void DevicePage::OnSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) { Commit(); }
+	void DevicePage::OnToggled(IInspectable const&, RoutedEventArgs const&) { Commit(); }
+	void DevicePage::OnNumberChanged(NumberBox const&, NumberBoxValueChangedEventArgs const&) { Commit(); }
+
+	fire_and_forget DevicePage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
+	{
+		auto strong = get_strong();
+		hstring topic = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
+		if (topic == L"device")
+			co_await dialogs::MessageAsync(XamlRoot(), L"Device information", strings::HelpDevice);
+		else if (topic == L"network")
+			co_await dialogs::MessageAsync(XamlRoot(), L"Network options", strings::HelpNetwork);
+		else if (topic == L"connection")
+			co_await dialogs::MessageAsync(XamlRoot(), L"Connection", strings::HelpConnection);
+		else
+			co_await dialogs::MessageAsync(XamlRoot(), L"Source input", strings::HelpSourceInput);
+	}
+
+	fire_and_forget DevicePage::OnRemoveClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		auto strong = get_strong();
+		if (!(co_await dialogs::ConfirmAsync(XamlRoot(), L"Remove device", L"You are about to remove this device.\n\nDo you want to continue?", L"Remove", L"Cancel")))
+			co_return;
+		AppState& state = AppState::Get();
+		if (index_ >= 0 && index_ < (int)state.prefs.devices_.size())
+		{
+			loading_ = true;	// nothing more is written to the device
+			state.prefs.devices_.erase(state.prefs.devices_.begin() + index_);
+			state.MarkDirty();
+		}
+		state.navigate(L"devices", -1);
 	}
 }

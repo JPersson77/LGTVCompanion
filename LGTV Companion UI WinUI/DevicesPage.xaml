@@ -2,12 +2,63 @@
 <Page
     x:Class="LGTVCompanionUI.DevicesPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Placeholder: the content of this page is added in a later change -->
-    <Grid Padding="{StaticResource PagePadding}">
-        <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-            <TextBlock Text="Devices" Style="{StaticResource PageTitleStyle}" />
-            <TextBlock Text="This page is not available yet." Style="{StaticResource RowDescriptionStyle}" />
-        </StackPanel>
-    </Grid>
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    SizeChanged="OnSizeChanged">
+    <ScrollViewer>
+        <Grid Padding="{StaticResource PagePadding}">
+            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Devices" Style="{StaticResource PageTitleStyle}" />
+                    <Button Grid.Column="1" Content="Add manually" VerticalAlignment="Top" Click="OnAddClick" />
+                    <Button Grid.Column="2" Content="Scan for devices" VerticalAlignment="Top" Style="{StaticResource AccentButtonStyle}" Click="OnScanClick" />
+                    <Button Grid.Column="3" VerticalAlignment="Top" Height="32" ToolTipService.ToolTip="More" AutomationProperties.Name="More">
+                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem x:Name="RemoveAllItem" Text="Remove all devices" Click="OnRemoveAllClick">
+                                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74D;" /></MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
+                </Grid>
+
+                <TextBlock Text="LG webOS TVs and displays that LGTV Companion knows about. Open a device to change its settings."
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+
+                <StackPanel x:Name="DeviceList" Spacing="8" Margin="0,16,0,0" />
+
+                <Border x:Name="EmptyCard" Style="{StaticResource CardStyle}" Padding="16,24,16,24" Visibility="Collapsed">
+                    <StackPanel HorizontalAlignment="Center" Spacing="4">
+                        <FontIcon Glyph="&#xE7F4;" FontSize="32" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="No devices yet" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Scan for devices, or add one manually." Style="{StaticResource RowDescriptionStyle}" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}" Margin="0,8,0,0">
+                    <Grid Style="{StaticResource RowStyle}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Pair a TV or display" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="Scan finds the webOS devices that Windows already knows on your network. You'll be asked to accept the pairing prompt on the TV the first time it is controlled."
+                                       Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                        <HyperlinkButton Grid.Column="1" Content="Configuration guide" NavigateUri="https://github.com/JPersson77/LGTVCompanion#readme" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <HyperlinkButton Content="Support your local Software Developer?" HorizontalAlignment="Right" Margin="0,8,0,0" Click="OnDonateClick" />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </Page>
