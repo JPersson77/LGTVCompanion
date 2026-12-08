@@ -921,12 +921,9 @@ LRESULT CALLBACK WndMainProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 			if (wParam == IDC_DONATE)
 			{
 				if (customMsgBox(hWnd, L"This is free software, but your support is appreciated and there "
-					"is a donation page set up over at PayPal. PayPal allows you to use a credit- or debit "
-					"card or your PayPal balance to make a donation, even without a PayPal account.\n\n"
-					"Click 'Yes' to continue to the PayPal donation web page (a PayPal account is not "
-					"required to make a donation)!"
-					"\n\nAlternatively you can go to the following URL in your web browser (a PayPal "
-					"account is required for this link).\n\nhttps://paypal.me/jpersson77", L"Donate via PayPal?", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
+					"is a donation page set up over at PayPal.\n\n"
+					"Click 'Yes' to continue to the PayPal donation web page (a PayPal account is "
+					"required for this link).\n\nhttps://paypal.me/jpersson77", L"Donate via PayPal?", MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES)
 					ShellExecute(0, 0, DONATELINK, 0, 0, SW_SHOW);
 			}
 		}break;
