@@ -222,6 +222,30 @@ namespace helpers
 		stream->Release();
 		return body;
 	}
+	std::vector<Contributor> FetchContributors()
+	{
+		std::vector<Contributor> contributors;
+		try
+		{
+			nlohmann::json json = nlohmann::json::parse(download(CONTRIBUTORS_API_LINK));
+			if (!json.is_array())
+				return contributors;
+			for (auto const& entry : json)
+			{
+				if (!entry.is_object() || !entry.value("login", nlohmann::json()).is_string())
+					continue;
+				if (entry.value("type", std::string()) == "Bot")
+					continue;
+				Contributor contributor;
+				contributor.login = tools::widen(entry["login"].get<std::string>());
+				if (entry.value("avatar_url", nlohmann::json()).is_string())
+					contributor.avatar_url = tools::widen(entry["avatar_url"].get<std::string>());
+				contributors.push_back(contributor);
+			}
+		}
+		catch (std::exception const&) { contributors.clear(); }
+		return contributors;
+	}
 	bool IsNewVersionAvailable()
 	{
 		std::string body = download(VERSIONCHECKLINK);

@@ -63,6 +63,19 @@
                         </Grid>
                     </StackPanel>
                 </Border>
+                <Expander Margin="0,12,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Expanding="OnContributorsExpanding">
+                    <Expander.Header>
+                        <StackPanel Margin="0,12,0,12">
+                            <TextBlock Text="Contributors" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="The people who have helped build LGTV Companion" Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="8">
+                        <ProgressRing x:Name="ContributorsProgress" IsActive="False" Visibility="Collapsed" Width="24" Height="24" HorizontalAlignment="Left" />
+                        <VariableSizedWrapGrid x:Name="ContributorsGrid" Orientation="Horizontal" ItemWidth="200" ItemHeight="44" />
+                        <HyperlinkButton Content="View all on GitHub" NavigateUri="https://github.com/JPersson77/LGTVCompanion/graphs/contributors" Padding="0" />
+                    </StackPanel>
+                </Expander>
             </StackPanel>
         </Grid>
     </ScrollViewer>
