@@ -37,6 +37,7 @@
     <!-- Unpackaged, with the Windows App Runtime bundled next to the exe -->
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <EnableNativePackageReferenceSupport>true</EnableNativePackageReferenceSupport>
     <!-- The packages come in through PackageReference; the UWP package resolver is not used -->
     <ResolveNuGetPackages>false</ResolveNuGetPackages>
     <VcpkgTriplet Condition="'$(Platform)'=='x64'">x64-windows-static</VcpkgTriplet>
@@ -69,7 +70,7 @@
     <TargetName>LGTV Companion WinUI</TargetName>
   </PropertyGroup>
   <PropertyGroup Label="Vcpkg">
-    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+    <VcpkgEnableManifest>false</VcpkgEnableManifest>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
