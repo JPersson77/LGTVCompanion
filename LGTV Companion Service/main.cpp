@@ -65,7 +65,7 @@ bool SvcInstall()
 		printf("Failed to install service (%d).\n", GetLastError());
 		return false;
 	}
-	swprintf_s(szQuotedPath, L"\"%s\"", szPath);
+	swprintf_s(szQuotedPath, L"\"%ls\"", szPath);
 	schSCManager = OpenSCManager(
 		NULL,                    // local computer
 		NULL,                    // ServicesActive database
