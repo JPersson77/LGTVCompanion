@@ -32,6 +32,26 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		InitializeComponent();
 		Load();
+
+		LoadDaemon();
+		daemon_timer_ = DispatcherTimer();
+		daemon_timer_.Interval(std::chrono::seconds(1));
+		daemon_timer_.Tick([this](IInspectable const&, IInspectable const&) { LoadDaemon(); });
+		daemon_timer_.Start();
+		Unloaded([this](IInspectable const&, RoutedEventArgs const&) { daemon_timer_.Stop(); });
+	}
+	void LogsPage::LoadDaemon()
+	{
+		ServiceClient::DaemonStatus status = ServiceClient::ReadDaemon();
+		DaemonStateText().Text(status.running ? L"Running" : L"Not running");
+		DaemonIdleText().Text(status.running && !status.idle_seconds.empty() ? hstring(status.idle_seconds) : hstring(L"-"));
+		if (status.log == daemon_log_)
+			return;
+		daemon_log_ = status.log;
+		std::wstring text = status.log;
+		text.erase(std::remove(text.begin(), text.end(), L'\n'), text.end());	// the text box wants \r as line break
+		DaemonLogText().Text(text);
+		DaemonLogText().Select((int32_t)text.size(), 0);
 	}
 	void LogsPage::Load()
 	{

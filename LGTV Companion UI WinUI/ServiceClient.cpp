@@ -21,6 +21,22 @@ namespace
 	{
 		return FindWindow(NULL, helpers::WindowTitle().c_str());
 	}
+	// The daemon has no way yet to send its state over the pipe, so it is read from the
+	// controls of its (usually hidden) window. These are the ids in its resource.h.
+	constexpr int DAEMON_LOG_CONTROL = 1001;	// IDC_EDIT
+	constexpr int DAEMON_IDLE_CONTROL = 1004;	// IDC_EDIT3
+	std::wstring readWindowText(HWND window)
+	{
+		DWORD_PTR length = 0;
+		if (!window || !SendMessageTimeout(window, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG, 300, &length) || length == 0)
+			return {};
+		std::wstring text(length + 1, L'\0');
+		DWORD_PTR copied = 0;
+		if (!SendMessageTimeout(window, WM_GETTEXT, text.size(), (LPARAM)text.data(), SMTO_ABORTIFHUNG, 300, &copied))
+			return {};
+		text.resize(std::min<size_t>(copied, length));
+		return text;
+	}
 }
 
 ServiceClient::ServiceClient()
@@ -156,6 +172,17 @@ bool ServiceClient::ShowUpdatesInRunningInstance()
 	cds.lpData = (PVOID)command.c_str();
 	SendMessage(target, WM_COPYDATA, NULL, (LPARAM)&cds);
 	return true;
+}
+ServiceClient::DaemonStatus ServiceClient::ReadDaemon()
+{
+	DaemonStatus status;
+	HWND daemon = findDaemonWindow();
+	if (!daemon)
+		return status;
+	status.running = true;
+	status.log = readWindowText(GetDlgItem(daemon, DAEMON_LOG_CONTROL));
+	status.idle_seconds = readWindowText(GetDlgItem(daemon, DAEMON_IDLE_CONTROL));
+	return status;
 }
 void ServiceClient::PrepareForUninstall()
 {

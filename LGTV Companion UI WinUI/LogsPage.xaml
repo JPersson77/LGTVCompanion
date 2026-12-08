@@ -50,6 +50,29 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
                     </StackPanel>
                 </Border>
+                <TextBlock Text="Daemon" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="LGTV Companion Daemon" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="DaemonStateText" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                <TextBlock x:Name="DaemonIdleText" Style="{StaticResource RowTitleStyle}" HorizontalAlignment="Right" />
+                                <TextBlock Text="Seconds since last input (mouse, keyboard, controller)" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <TextBox x:Name="DaemonLogText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                                 Height="220" BorderThickness="0" Background="Transparent" PlaceholderText="The daemon has not logged anything yet."
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
         </Grid>
     </ScrollViewer>

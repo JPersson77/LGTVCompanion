@@ -18,6 +18,9 @@ namespace winrt::LGTVCompanionUI::implementation
 		void Commit();
 		bool loading_ = true;
 		void LoadLog();
+		void LoadDaemon();		// what the daemon shows in its own window, refreshed every second
+		Microsoft::UI::Xaml::DispatcherTimer daemon_timer_{ nullptr };
+		std::wstring daemon_log_;
 	};
 }
 
