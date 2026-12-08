@@ -53,7 +53,7 @@
                             <TextBlock Text="Scan finds the webOS devices that Windows already knows on your network. You'll be asked to accept the pairing prompt on the TV the first time it is controlled."
                                        Style="{StaticResource RowDescriptionStyle}" />
                         </StackPanel>
-                        <HyperlinkButton Grid.Column="1" Content="Configuration guide" NavigateUri="https://github.com/JPersson77/LGTVCompanion#readme" VerticalAlignment="Center" />
+                        <HyperlinkButton Grid.Column="1" Content="Configuration guide" VerticalAlignment="Center" Click="OnGuideClick" />
                     </Grid>
                 </Border>
 
