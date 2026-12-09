@@ -1,0 +1,13 @@
+[package]
+name = "lgtv-cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "lgtvcli"
+path = "src/main.rs"
+
+[dependencies]
+lgtv-core = { path = "../lgtv-core" }
+serde = "1"
+serde_json = "1"

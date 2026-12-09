@@ -341,3 +341,6 @@ healthchecksdb
 
 # VCPKG
 /vcpkg_installed/
+
+# Rust build folder
+/target

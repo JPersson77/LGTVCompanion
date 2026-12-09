@@ -1,0 +1,8 @@
+[package]
+name = "lgtv-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# Default features only: without `preserve_order`, objects stay sorted like nlohmann's.
+serde_json = "1"
