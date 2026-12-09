@@ -20,6 +20,7 @@
 #include "../Common/ipc_v2.h"
 #include "../Common/preferences.h"
 #include "../Common/tools.h"
+#include "../Common/window_theme.h"
 #include <stdlib.h>
 #include <fstream>
 #include <thread>
@@ -57,19 +58,19 @@
 #define         TIMER_CHECK_PROCESSES					21
 #define         TIMER_TOPOLOGY_COLLECTION				22
 #define         TIMER_VERSIONCHECK						23
+#define			TIMER_REMOTE_CONNECT					24
+#define			TIMER_REMOTE_DISCONNECT					25
+#define			TIMER_REMOTE_DISCONNECT2				26
 #define         TIMER_MAIN_DELAY_WHEN_BUSY				1000
 #define         TIMER_MAIN_DELAY_WHEN_IDLE				50
-#define         TIMER_REMOTE_DELAY						10000
+#define         TIMER_REMOTE_DELAY						3000
 #define         TIMER_TOPOLOGY_DELAY					8000
 #define         TIMER_VERSIONCHECK_DELAY				30000
 #define         TIMER_CHECK_PROCESSES_DELAY				5000
 #define         TIMER_TOPOLOGY_COLLECTION_DELAY			3000
-#define         TIMER_DISPLAYS_OFF						24
-#define         TIMER_DISPLAYS_OFF_DELAY				2000
 #define			COPYDATA_MUTEX_WAIT						10
 #define         APP_DISPLAYCHANGE						WM_USER+10
 #define         APP_SET_MESSAGEFILTER					WM_USER+11
-#define         APP_DISPLAYS_OFF_REQUEST				WM_USER+12
 #define         APP_USER_IDLE_ON						1
 #define         APP_USER_IDLE_OFF						2
 #define         TOPOLOGY_OK								1
@@ -77,8 +78,6 @@
 #define         TOPOLOGY_UNDETERMINED					3
 #define         TOPOLOGY_OK_DISABLE						4
 #define			HSHELL_UNDOCUMENTED_FULLSCREEN_EXIT		0x36
-#define			REMOTE_CONNECT							1
-#define			REMOTE_DISCONNECT						0
 #define			REMOTE_STEAM_CONNECTED					0x0001
 #define			REMOTE_STEAM_NOT_CONNECTED				0x0002
 #define			REMOTE_NVIDIA_CONNECTED					0x0004
@@ -89,9 +88,14 @@
 #define			REMOTE_SUNSHINE_NOT_CONNECTED			0x0080
 #define			REMOTE_APOLLO_CONNECTED					0x0100
 #define			REMOTE_APOLLO_NOT_CONNECTED				0x0200
+#define			REMOTE_VIBEPOLLO_CONNECTED				0x0400
+#define			REMOTE_VIBEPOLLO_NOT_CONNECTED			0x0800
 #define			SUNSHINE_FILE_CONF						"sunshine.conf"
 #define			SUNSHINE_FILE_LOG						"sunshine.log"
 #define			SUNSHINE_FILE_SVC						L"sunshine.exe"
+#define			SUNSHINE_DIR_LOGS						"logs"
+#define			SUNSHINE_INDEX_APOLLO					1
+#define			SUNSHINE_INDEX_VIBEPOLLO				2
 #define			HID_VENDOR_ID_VALVE						0x28DE
 // Steam Controller 2 ("Triton") vendor HID input report IDs, per SDL's steam/controller_structs.h
 #define			HID_VALVE_TRITON_STATE					0x42
@@ -113,14 +117,23 @@ struct RemoteWrapper {					// Remote streaming info
 	bool								bRemoteCurrentStatusRDP = false;
 	bool								bRemoteCurrentStatusSunshine = false;
 	bool								bRemoteCurrentStatusApollo = false;
+	bool								bRemoteCurrentStatusVibepollo = false;
 	std::wstring						sCurrentlyRunningWhitelistedProcess = L"";
 	std::wstring						sCurrentlyRunningFsExcludedProcess = L"";
-	std::vector<std::string>			Sunshine_Log_Files;
+	std::vector<std::string>			Sunshine_Log_Files;		// configured log file, per entry in sunshine_list
+	std::vector<std::string>			Sunshine_Log_Active;	// log file currently being written to
 	std::vector<uintmax_t>				Sunshine_Log_Sizes;
 
-	const std::vector<std::string>		sunshine_list{
-	"SOFTWARE\\LizardByte\\Sunshine",	//sunshine reg location
-	"SOFTWARE\\SudoMaker\\Apollo"
+	// Streaming hosts writing a sunshine style log. The install directory is read from the
+	// registry, either from the default value of the key or from a named value.
+	struct SunshineHost {
+		std::string						registry_key;
+		std::string						registry_value;	// "" = default value of the key
+	};
+	const std::vector<SunshineHost>		sunshine_list{
+	{ "SOFTWARE\\LizardByte\\Sunshine", "" },	//sunshine reg location
+	{ "SOFTWARE\\SudoMaker\\Apollo", "" },		//apollo reg location
+	{ "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Vibepollo", "InstallLocation" }	//vibepollo reg location
 	};
 	const std::vector<std::wstring>		stream_proc_list{
 	L"steam_monitor.exe"				//steam server
@@ -155,6 +168,8 @@ UINT							custom_daemon_unidle_message;
 UINT							custom_updater_close_message;
 UINT							manual_user_idle_mode = 0;
 HBRUSH                          h_backbrush;
+window_theme::Theme             theme;
+std::vector<RECT>               cards;      // the rounded cards drawn behind the text boxes
 time_t							time_of_last_topology_change = 0;
 DWORD							time_of_last_raw_input = 0;
 DWORD							time_of_last_mouse_sample = 0;
@@ -164,6 +179,8 @@ DWORD							last_input = 0;
 DWORD							time_of_last_controller_tick = 0;
 int								number_of_mouse_checks = 0;
 bool							last_input_was_ignored = false;
+bool							windows_power_status_on = false;
+bool							windows_power_status_on_when_remote_connect = false;
 inline static std::mutex		copydata_mutex_;
 
 std::shared_ptr<IpcClient2>		p_pipe_client;
@@ -254,7 +271,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	}
 
 	// create main window (dialog)
-	h_backbrush = CreateSolidBrush(0x00ffffff);
+	theme = window_theme::create();	// follows the light or dark app theme of Windows
+	h_backbrush = theme.brush;
 	HICON h_icon = LoadIcon(h_instance, MAKEINTRESOURCE(IDI_ICON1));
 	window_title = APPNAME_FULL;
 	window_title += L" v";
@@ -309,19 +327,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 		WTSRegisterSessionNotification(h_main_wnd, NOTIFY_FOR_ALL_SESSIONS);
 
 		Remote.Sunshine_Log_Files = sunshine_GetLogFiles();
-		if (Remote.Sunshine_Log_Files.size() > 0)
+		for (auto& configured : Remote.Sunshine_Log_Files)
 		{
-			for (auto& log : Remote.Sunshine_Log_Files) 
+			std::string active = sunshine_GetActiveLogFile(configured);
+			Remote.Sunshine_Log_Active.push_back(active);
+			try
 			{
-				try
-				{
-					std::filesystem::path p(log);
-					Remote.Sunshine_Log_Sizes.push_back(std::filesystem::file_size(p));
-				}
-				catch (...)
-				{
-					Remote.Sunshine_Log_Sizes.push_back(0);
-				}
+				Remote.Sunshine_Log_Sizes.push_back(active != "" ? std::filesystem::file_size(std::filesystem::path(active)) : 0);
+			}
+			catch (...)
+			{
+				Remote.Sunshine_Log_Sizes.push_back(0);
 			}
 		}
 	}
@@ -339,7 +355,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 
 	//clean up
 	p_pipe_client->terminate();
-	DeleteObject(h_backbrush);
+	window_theme::destroy(theme);
 	UnregisterSuspendResumeNotification(rsrn);
 	UnregisterPowerSettingNotification(rpsn);
 	if (dev_notify)
@@ -396,6 +412,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_INITDIALOG:
 	{
 		SetCurrentProcessExplicitAppUserModelID(L"JPersson.LGTVCompanion.18");
+		window_theme::apply(hWnd, theme);
 		SetWindowPos(hWnd, NULL, 0, 0, 480, 300, SWP_NOMOVE );
 		PostMessage(hWnd, APP_SET_MESSAGEFILTER, NULL, NULL);
 
@@ -409,19 +426,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (daemon_is_visible)
 			SetWindowPos(hWnd, HWND_TOP, 0, 0, 481, 301, SWP_NOMOVE);
 			ShowWindow(h_main_wnd, daemon_is_visible ? SW_SHOWNORMAL : SW_HIDE);
-	}break;
-
-	case APP_DISPLAYS_OFF_REQUEST:
-	{
-		// The service requests that the windows displays are turned off, to remain in
-		// sync with managed devices which stay powered off when a remote streaming
-		// session ends. Only act when running in the physical console session.
-		DWORD session_id = 0;
-		if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
-		{
-			log(L"Service requests windows displays OFF (remote streaming end mode).");
-			SetTimer(hWnd, TIMER_DISPLAYS_OFF, TIMER_DISPLAYS_OFF_DELAY, (TIMERPROC)NULL);
-		}
 	}break;
 
 	case WM_INPUT:
@@ -679,11 +683,12 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			time_of_last_input_info = lii.dwTime;
 			
 
-			if (daemon_is_visible)
+			// updated also while the window is hidden: the configuration UI shows it
 			{
 				DWORD time = (time_now - last_input) / 1000;
 				std::wstring ago = std::to_wstring(time);
-				SendMessage(GetDlgItem(hWnd, IDC_EDIT3), WM_SETTEXT, 0, (WPARAM)ago.c_str());
+				if (ago != tools::getWndText(GetDlgItem(hWnd, IDC_EDIT3)))
+					SendMessage(GetDlgItem(hWnd, IDC_EDIT3), WM_SETTEXT, 0, (WPARAM)ago.c_str());
 				ShowWindow(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), using_fallback ? SW_SHOW : SW_HIDE);
 				ShowWindow(GetDlgItem(hWnd, IDC_STATIC_JITTER), (using_fallback && jitter_detected) ? SW_SHOW : SW_HIDE);
 			}
@@ -735,22 +740,48 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			if (dw)
 				remoteStreamingEvent(dw);
 		}break;
-		case REMOTE_CONNECT:
+		case TIMER_REMOTE_CONNECT:
 		{
-			KillTimer(hWnd, (UINT_PTR)REMOTE_CONNECT);
+			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_CONNECT);
+			windows_power_status_on_when_remote_connect = windows_power_status_on;
 			communicateWithService(L"remote_connect", false);
 		}break;
-		case REMOTE_DISCONNECT:
-		{
-			KillTimer(hWnd, (UINT_PTR)REMOTE_DISCONNECT);
-			communicateWithService(L"remote_disconnect", false);
+		case TIMER_REMOTE_DISCONNECT:
+		{		
+			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT);
+			// Set Windows Power Status
+			if (Prefs.remote_streaming_host_prefer_power_off_) {
+				DWORD session_id = 0;
+				switch (Prefs.remote_streaming_host_end_mode_)
+				{
+				case PREFS_REMOTE_END_DEFAULT:
+					communicateWithService(L"remote_disconnect", false);
+					break;
+				case PREFS_REMOTE_END_KEEP_OFF:
+//					if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
+					{
+						SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)2);
+						SetTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2, 1000, (TIMERPROC)NULL);
+					}
+					break;
+				case PREFS_REMOTE_END_RESTORE:
+//					if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
+					{
+						SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)(windows_power_status_on_when_remote_connect ? -1 : 2));
+						SetTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2, 1000, (TIMERPROC)NULL);
+					}
+					break;
+				default:break;
+				}				
+			}
+			else
+				communicateWithService(L"remote_disconnect", false);
+
 		}break;
-		case TIMER_DISPLAYS_OFF:
+		case TIMER_REMOTE_DISCONNECT2:
 		{
-			// short delay has passed to let the streaming host restore resolution/HDR etc
-			KillTimer(hWnd, (UINT_PTR)TIMER_DISPLAYS_OFF);
-			log(L"Turning off windows displays (sync with remote streaming end mode).");
-			SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)2);
+			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2);
+			communicateWithService(L"remote_disconnect", false);
 		}break;
 		case TIMER_TOPOLOGY_COLLECTION:
 		{
@@ -830,6 +861,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			KillTimer(hWnd, TIMER_MAIN);
 			KillTimer(hWnd, TIMER_IDLE);
 			user_is_idle = false;
+			windows_power_status_on = false;
 			time_of_last_raw_input = GetTickCount();
 			log(L"Suspending system.");
 			RawInput_ClearCache();
@@ -838,6 +870,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case PBT_APMRESUMEAUTOMATIC:
 		{
 			user_is_idle = false;
+			windows_power_status_on = true;
 			time_of_last_raw_input = GetTickCount();
 			if (Prefs.user_idle_mode_)
 			{
@@ -862,14 +895,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					if (PBS->Data[0] == 0)
 					{
 						log(L"System requests displays OFF.");
+						windows_power_status_on = false;
 					}
 					else if (PBS->Data[0] == 2)
 					{
 						log(L"System requests displays OFF(DIMMED).");
+						windows_power_status_on = false;
 					}
 					else
 					{
 						user_is_idle = false;
+						windows_power_status_on = true;
 						time_of_last_raw_input = GetTickCount();
 						if (Prefs.user_idle_mode_)
 						{
@@ -975,13 +1011,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		int height = HIWORD(lParam);
 
 		// Adjust the size of the edit control
-		SetWindowPos(GetDlgItem(hWnd, IDC_EDIT), nullptr, 0, 0, width, height - 64, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_EDIT3), nullptr, 10, height - 28, 120, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON2), nullptr, width - 100, height - 28, 90, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_TESTBUTTON), nullptr, width - 100, height - 60, 90, 26, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_DESC), nullptr, 10, height - 60, 120, 32, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), nullptr, 140, height - 60, 160, 20, SWP_NOZORDER);
-		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_JITTER), nullptr, 140, height - 35, 160, 20, SWP_NOZORDER);
+		// the log and the idle counter are text boxes inside rounded cards
+		RECT log_card = { 12, 12, width - 12, height - 86 };
+		RECT idle_card = { 12, height - 40, 132, height - 10 };
+		cards = { log_card, idle_card };
+		window_theme::placeInCard(GetDlgItem(hWnd, IDC_EDIT), log_card, 8, 6);
+		window_theme::placeInCard(GetDlgItem(hWnd, IDC_EDIT3), idle_card, 8, 6);
+		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON2), nullptr, width - 102, height - 40, 90, 30, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_TESTBUTTON), nullptr, width - 102, height - 76, 90, 30, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_DESC), nullptr, 12, height - 78, 124, 34, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), nullptr, 144, height - 72, 160, 20, SWP_NOZORDER);
+		SetWindowPos(GetDlgItem(hWnd, IDC_STATIC_JITTER), nullptr, 144, height - 44, 160, 20, SWP_NOZORDER);
+		InvalidateRect(hWnd, NULL, TRUE);
 		break;
 	}
 	case WM_GETMINMAXINFO: {
@@ -1025,14 +1066,17 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		copydata_mutex_.unlock();
 		return true;
 	}break;
-	case WM_CTLCOLORSTATIC:
+	case WM_DRAWITEM:
 	{
-		HDC hdcStatic = (HDC)wParam;
-		//		if ((HWND)lParam == GetDlgItem(hWnd, IDC_CHECK_ENABLE))
-		{
-			SetBkMode(hdcStatic, TRANSPARENT);
-		}
-		return(INT_PTR)h_backbrush;
+		return window_theme::onDrawItem(lParam, theme);
+	}break;
+	case WM_CTLCOLORSTATIC:
+	case WM_CTLCOLOREDIT:
+	case WM_CTLCOLORBTN:
+	{
+		if ((HWND)lParam == GetDlgItem(hWnd, IDC_EDIT3))	// the idle counter is a label inside a card
+			return window_theme::onCardCtlColor((HDC)wParam, theme);
+		return window_theme::onCtlColor((HDC)wParam, (HWND)lParam, theme);
 	}break;
 	case WM_PAINT:
 	{
@@ -1053,6 +1097,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		SelectObject(backbuffDC, backbuffer);
 
 		FillRect(backbuffDC, &rc, (HBRUSH)h_backbrush);
+		for (auto const& card : cards)
+			window_theme::paintCard(backbuffDC, card, theme);
 
 		BitBlt(hdc, 0, 0, width, height, backbuffDC, 0, 0, SRCCOPY);
 		RestoreDC(backbuffDC, savedDC);
@@ -1138,8 +1184,7 @@ void log(std::wstring input)
 	struct tm timeinfo;
 	char buffer[80];
 
-	if (!daemon_is_visible)
-		return;
+	// The log is kept also while the window is hidden: the configuration UI shows it
 
 	std::time(&rawtime);
 	localtime_s(&timeinfo, &rawtime);
@@ -1345,37 +1390,44 @@ DWORD checkRemoteStreamingProcesses(void)
 	// was sunshine service found currently running?
 	if (bSunshineSvcProcessFound)
 	{
-		int index = 0;
-//		std::vector<DWORD> val(Remote.Sunshine_Log_Files.size());
-		for(auto& logfile : Remote.Sunshine_Log_Files)
+		for (size_t index = 0; index < Remote.Sunshine_Log_Files.size(); index++)
 		{
-			if (logfile != "")
-			{
-				std::filesystem::path p(logfile);
-				uintmax_t Size = std::filesystem::file_size(p);
-				if (Size != Remote.Sunshine_Log_Sizes[index])
-				{
-					if (index == 0) // SUNSHINE
-					{
-						Remote.Sunshine_Log_Sizes[index] = Size;
-						ReturnValue |= sunshine_CheckLog(logfile);
-					}
-					else if (index == 1) //APOLLO
-					{
-						DWORD val = sunshine_CheckLog(logfile);
-						if (val == REMOTE_SUNSHINE_CONNECTED)
-							ReturnValue |= REMOTE_APOLLO_CONNECTED;
-						else if (val == REMOTE_SUNSHINE_NOT_CONNECTED)
-							ReturnValue |= REMOTE_APOLLO_NOT_CONNECTED;
-					}
-				}
+			if (Remote.Sunshine_Log_Files[index] == "")
+				continue;
 
+			// Vibepollo starts a new log file for every session, so re-resolve which file is
+			// currently being written to.
+			std::string logfile = sunshine_GetActiveLogFile(Remote.Sunshine_Log_Files[index]);
+			if (logfile == "")
+				continue;
+			if (logfile != Remote.Sunshine_Log_Active[index])
+			{
+				Remote.Sunshine_Log_Active[index] = logfile;
+				Remote.Sunshine_Log_Sizes[index] = 0;
 			}
-			index++;
+
+			uintmax_t Size = 0;
+			try
+			{
+				Size = std::filesystem::file_size(std::filesystem::path(logfile));
+			}
+			catch (...)
+			{
+				continue;
+			}
+			if (Size == Remote.Sunshine_Log_Sizes[index])
+				continue;
+			Remote.Sunshine_Log_Sizes[index] = Size;
+
+			DWORD val = sunshine_CheckLog(logfile);
+			if (val == REMOTE_SUNSHINE_CONNECTED)
+				ReturnValue |= sunshine_ConnectFlag(index, true);
+			else if (val == REMOTE_SUNSHINE_NOT_CONNECTED)
+				ReturnValue |= sunshine_ConnectFlag(index, false);
 		}
 	}
 	else
-		ReturnValue |= REMOTE_SUNSHINE_NOT_CONNECTED;
+		ReturnValue |= REMOTE_SUNSHINE_NOT_CONNECTED | REMOTE_APOLLO_NOT_CONNECTED | REMOTE_VIBEPOLLO_NOT_CONNECTED;
 
 	// was a remote streaming process currently running?
 	ReturnValue |= bStreamingProcessFound ? REMOTE_STEAM_CONNECTED : REMOTE_STEAM_NOT_CONNECTED;
@@ -1440,7 +1492,7 @@ void remoteStreamingEvent(DWORD dwType)
 {
 	if (Prefs.remote_streaming_host_support_)
 	{
-		bool bCurrentlyConnected = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo;
+		bool bCurrentlyConnected = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo || Remote.bRemoteCurrentStatusVibepollo;
 
 		if (dwType & REMOTE_STEAM_CONNECTED)
 		{
@@ -1506,6 +1558,22 @@ void remoteStreamingEvent(DWORD dwType)
 				Remote.bRemoteCurrentStatusApollo = false;
 			}
 		}
+		if (dwType & REMOTE_VIBEPOLLO_CONNECTED)
+		{
+			if (!Remote.bRemoteCurrentStatusVibepollo)
+			{
+				log(L"Vibepollo gamestream connected.");
+				Remote.bRemoteCurrentStatusVibepollo = true;
+			}
+		}
+		else if (dwType & REMOTE_VIBEPOLLO_NOT_CONNECTED)
+		{
+			if (Remote.bRemoteCurrentStatusVibepollo)
+			{
+				log(L"Vibepollo gamestream disconnected.");
+				Remote.bRemoteCurrentStatusVibepollo = false;
+			}
+		}
 		if (dwType & REMOTE_RDP_CONNECTED)
 		{
 			if (!Remote.bRemoteCurrentStatusRDP)
@@ -1522,14 +1590,80 @@ void remoteStreamingEvent(DWORD dwType)
 				Remote.bRemoteCurrentStatusRDP = false;
 			}
 		}
-		bool bConnect = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo;
+		bool bConnect = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo || Remote.bRemoteCurrentStatusVibepollo;
 
 		if (bCurrentlyConnected && !bConnect)
-			SetTimer(h_main_wnd, (UINT_PTR)REMOTE_DISCONNECT, 1000, (TIMERPROC)NULL);
+			SetTimer(h_main_wnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT, Remote.bRemoteCurrentStatusRDP ? (TIMER_REMOTE_DELAY * 4) : TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
 		else if (!bCurrentlyConnected && bConnect)
-			SetTimer(h_main_wnd, (UINT_PTR)REMOTE_CONNECT, TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
+			SetTimer(h_main_wnd, (UINT_PTR)TIMER_REMOTE_CONNECT, TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
 	}
 	return;
+}
+
+// Map an index into Remote.sunshine_list onto the connect/disconnect flag of that host.
+DWORD sunshine_ConnectFlag(size_t index, bool connected)
+{
+	switch (index)
+	{
+	case SUNSHINE_INDEX_APOLLO:
+		return connected ? REMOTE_APOLLO_CONNECTED : REMOTE_APOLLO_NOT_CONNECTED;
+	case SUNSHINE_INDEX_VIBEPOLLO:
+		return connected ? REMOTE_VIBEPOLLO_CONNECTED : REMOTE_VIBEPOLLO_NOT_CONNECTED;
+	default:
+		return connected ? REMOTE_SUNSHINE_CONNECTED : REMOTE_SUNSHINE_NOT_CONNECTED;
+	}
+}
+
+// Sunshine and Apollo append to one fixed log file. Vibepollo instead writes one log file per
+// session into a "logs" subdirectory, named "<stem>-<yyyymmdd>-<hhmmss>-<ms>.log", so the file
+// to watch changes whenever the service restarts. Return the log file which is currently
+// being written to, or "" when there is none.
+std::string sunshine_GetActiveLogFile(std::string configured_log_file)
+{
+	if (configured_log_file == "")
+		return "";
+	try
+	{
+		std::filesystem::path configured(configured_log_file);
+		std::filesystem::path logs_dir;
+		std::string prefix;
+		if (configured.has_extension())
+		{
+			logs_dir = configured.parent_path() / SUNSHINE_DIR_LOGS;
+			prefix = configured.stem().string() + "-";
+		}
+		else // log_path pointing at a directory
+		{
+			logs_dir = configured;
+			prefix = "sunshine-";
+		}
+
+		if (std::filesystem::is_directory(logs_dir))
+		{
+			// the session label is fixed width, so the newest file is the last one alphabetically
+			std::string newest_name;
+			std::filesystem::path newest;
+			for (const auto& entry : std::filesystem::directory_iterator(logs_dir))
+			{
+				if (!entry.is_regular_file() || entry.path().extension() != ".log")
+					continue;
+				std::string name = entry.path().filename().string();
+				if (name.rfind(prefix, 0) != 0)
+					continue;
+				if (newest_name == "" || name > newest_name)
+				{
+					newest_name = name;
+					newest = entry.path();
+				}
+			}
+			if (newest_name != "")
+				return newest.string();
+		}
+		if (std::filesystem::is_regular_file(configured))
+			return configured_log_file;
+	}
+	catch (...) {}
+	return "";
 }
 
 DWORD sunshine_CheckLog(std::string input_file)
@@ -1539,7 +1673,10 @@ DWORD sunshine_CheckLog(std::string input_file)
 	if (t.is_open())
 	{
 		std::stringstream buffer;
-		t.seekg(-5000, std::ios_base::end);
+		// only the tail is of interest, but a log file which was just created can be shorter
+		t.seekg(0, std::ios_base::end);
+		std::streamoff file_size = t.tellg();
+		t.seekg(file_size > 5000 ? file_size - 5000 : 0, std::ios_base::beg);
 		buffer << t.rdbuf();
 		std::string log = buffer.str();
 		t.close();
@@ -1583,10 +1720,10 @@ std::vector<std::string> sunshine_GetLogFiles()
 	for(int i = 0; i<Remote.sunshine_list.size();i++)
 	{
 		HKEY hKey = NULL;
-		LPCSTR pszSubkey = Remote.sunshine_list[i].c_str();
-		LPCSTR pszValueName = "";
+		LPCSTR pszSubkey = Remote.sunshine_list[i].registry_key.c_str();
+		LPCSTR pszValueName = Remote.sunshine_list[i].registry_value.c_str();
 		//Get sunshine install path from registry
-		if (RegOpenKeyA(HKEY_LOCAL_MACHINE, pszSubkey, &hKey) == ERROR_SUCCESS)
+		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, pszSubkey, 0, KEY_READ | KEY_WOW64_64KEY, &hKey) == ERROR_SUCCESS)
 		{
 			// Buffer to store string read from registry
 			CHAR szValue[MAX_PATH];
@@ -1596,6 +1733,8 @@ std::vector<std::string> sunshine_GetLogFiles()
 			if (RegQueryValueExA(hKey, pszValueName, NULL, NULL, reinterpret_cast<LPBYTE>(&szValue), &cbValueLength) == ERROR_SUCCESS)
 			{
 				configuration_path = szValue;
+				while (configuration_path.length() > 0 && configuration_path.back() == '\\')
+					configuration_path.pop_back();
 				configuration_path += "\\config\\";
 				Sunshine_Config = configuration_path;
 				Sunshine_Config += SUNSHINE_FILE_CONF;
@@ -1634,7 +1773,17 @@ std::vector<std::string> sunshine_GetLogFiles()
 				}
 			}
 		}
+		if (hKey)
+			RegCloseKey(hKey);
 	}
+
+	// Vibepollo installs into the Apollo directory and may leave an Apollo registry key behind,
+	// which would resolve the same log file twice. Keep the last (most specific) match only.
+	for (size_t i = 1; i < log_files.size(); i++)
+		for (size_t j = 0; j < i; j++)
+			if (log_files[i] != "" && log_files[i] == log_files[j])
+				log_files[j] = "";
+
 	return log_files;
 	/*
 	std::vector<std::string> filtered_log_files;
@@ -1665,8 +1814,6 @@ std::string sunshine_GetConfVal(std::string buf, std::string conf_item)
 }
 void ipcCallback(std::wstring message, LPVOID pt)
 {
-	if (message.find(L"DAEMON_DISPLAYS_OFF") != std::wstring::npos)
-		PostMessage(h_main_wnd, APP_DISPLAYS_OFF_REQUEST, NULL, NULL);
 	return;
 }
 

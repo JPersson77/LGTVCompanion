@@ -1,25 +1,32 @@
 name: Publish to WinGet
 on:
+  # "released" fires when a full release is published, or when a pre-release is turned into one.
+  # Publishing a pre-release does not trigger it.
   release:
     types: [released]
   workflow_dispatch:
     inputs:
       version:
-        description: 'Tag of version to publish'
+        description: 'Tag of the release to publish (e.g. v5.8.0)'
         required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget-publish
+  cancel-in-progress: false
+
 jobs:
   publish:
+    # Forks have no WINGET_PAT and must not publish.
+    if: github.repository == 'JPersson77/LGTVCompanion'
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: vedantmgoyal9/winget-releaser@main
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54 # v2
         with:
           identifier: JPersson77.LGTVCompanion
-          token: ${{ secrets.WINGET_PAT }}          
-          release-tag: ${{ inputs.version }} # workflow_dispatch input 'version'
-      - uses: vedantmgoyal9/winget-releaser@main
-        if: ${{ github.event_name == 'release' }}
-        with:
-          identifier: JPersson77.LGTVCompanion
+          release-tag: ${{ inputs.version || github.event.release.tag_name }}
+          installers-regex: '\.msi$'
           token: ${{ secrets.WINGET_PAT }}
-

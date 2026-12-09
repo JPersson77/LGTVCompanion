@@ -2,11 +2,30 @@ name: CI
 on:
   push:
     tags:
-    - 'v*'
+      - 'v*'
   workflow_dispatch:
+
+# Least privilege by default; jobs that need more ask for it themselves.
+permissions:
+  contents: read
+
+# Queue rather than cancel: a cancelled tag build would leave a half-made release.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # vcpkg release used to build the dependencies (vcpkg.json). Pinned so that openssl, boost etc.
+  # only change when this line changes, not whenever GitHub updates the runner image.
+  VCPKG_VERSION: '2026.10.16'
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read # lets SignPath read the job and download the unsigned artifact
     strategy:
       fail-fast: false
       matrix:
@@ -14,34 +33,72 @@ jobs:
         arch: [x64, arm64]
     outputs:
       x64_hashReleaseInstaller: ${{ steps.hash.outputs.hashRelease_x64 }}
-#      x64_hashDebugInstaller: ${{ steps.hash.outputs.hashDebug_x64 }}
       arm64_hashReleaseInstaller: ${{ steps.hash.outputs.hashRelease_arm64 }}
-#      arm64_hashDebugInstaller: ${{ steps.hash.outputs.hashDebug_arm64 }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: microsoft/setup-msbuild@v2
-      - name: vcpkg build
-        id: vcpkg
-        uses: johnwason/vcpkg-action@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          manifest-dir: ${{ github.workspace }} # Set to directory containing vcpkg.json
-#         pkgs: nlohmann-json boost-asio boost-optional boost-utility boost-date-time boost-beast wintoast openssl
-          triplet: ${{ matrix.arch }}-windows-static
-          token: ${{ github.token }}
-          github-binarycache: true
-      - run: vcpkg integrate install
-      - run: msbuild /p:VcpkgEnableManifest=true /Restore LGTVCompanion.sln
-        env:
-          Configuration: ${{ matrix.configuration }}
-          Platform: ${{ matrix.arch }}
-      - name: upload-unsigned-artifact
+          persist-credentials: false
+
+      - name: Check out vcpkg ${{ env.VCPKG_VERSION }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ env.VCPKG_VERSION }}
+          path: vcpkg
+          persist-credentials: false
+
+      - name: Set up vcpkg
+        shell: pwsh
+        run: |
+          $root  = "${{ github.workspace }}\vcpkg"
+          $cache = "${{ runner.temp }}\vcpkg-cache"
+          New-Item -ItemType Directory -Force -Path $cache | Out-Null
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$root\vcpkg.exe" integrate install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "VCPKG_ROOT=$root"                                  >> $env:GITHUB_ENV
+          "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
+          "VCPKG_CACHE_DIR=$cache"                            >> $env:GITHUB_ENV
+
+      # vcpkg's own binary cache, kept between runs. A partial match (restore-keys) still saves
+      # the packages whose versions did not change.
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.VCPKG_CACHE_DIR }}
+          key: vcpkg-${{ matrix.arch }}-${{ env.VCPKG_VERSION }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: |
+            vcpkg-${{ matrix.arch }}-${{ env.VCPKG_VERSION }}-
+
+      - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3.0.0
+
+      - name: Build
+        id: build
+        run: msbuild LGTVCompanion.sln /restore /p:Configuration=${{ matrix.configuration }} /p:Platform=${{ matrix.arch }} /p:VcpkgEnableManifest=true
+
+      # Saved right after a successful build, so that a later failure (e.g. signing) does not throw
+      # away the dependencies that were just built. Not saved after a failed build: an incomplete
+      # cache under the final key would never be refreshed.
+      - name: Save vcpkg binary cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.VCPKG_CACHE_DIR }}
+          key: vcpkg-${{ matrix.arch }}-${{ env.VCPKG_VERSION }}-${{ hashFiles('vcpkg.json') }}
+
+      - name: Upload unsigned installer
         id: upload-unsigned-artifact
-        uses: actions/upload-artifact@v4
-        with: 
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
           name: artifact-${{ matrix.configuration }}-${{ matrix.arch }}
           path: 'LGTV Companion Setup/bin/${{ matrix.arch }}/${{ matrix.configuration }}/'
-      - id: optional_step_id
-        uses: signpath/github-action-submit-signing-request@v1.1
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Sign installer (SignPath)
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: 'bd3594bc-4691-4685-9f32-795558975d6e'
@@ -50,20 +107,30 @@ jobs:
           github-artifact-id: '${{ steps.upload-unsigned-artifact.outputs.artifact-id }}'
           wait-for-completion: true
           output-artifact-directory: 'signed/${{ matrix.arch }}/${{ matrix.configuration }}'
-          
+
+      # Hashes the signed MSI under its real file name (e.g. "LGTV Companion Setup ARM64.msi"),
+      # so the names in the provenance match the release assets.
       - name: Generate hash
         id: hash
         shell: bash
+        working-directory: signed/${{ matrix.arch }}/${{ matrix.configuration }}
         run: |
-          echo "hash${{ matrix.configuration }}_${{ matrix.arch }}=$( sha256sum 'signed/${{ matrix.arch }}/${{ matrix.configuration }}/LGTV Companion Setup ${{ matrix.arch }}.msi' | base64 -w0 )" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+          echo "hash${{ matrix.configuration }}_${{ matrix.arch }}=$(sha256sum *.msi | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build output
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: LGTVCompanion-Output-${{ matrix.configuration }}-${{ matrix.arch }}
           path: ${{ matrix.arch }}/${{ matrix.configuration }}/
-      - uses: actions/upload-artifact@v4
+          retention-days: 14
+
+      - name: Upload signed installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: LGTVCompanion-Setup-${{ matrix.configuration }}-${{ matrix.arch }}
-          path: signed/${{ matrix.arch }}/${{ matrix.configuration }}/  
+          path: signed/${{ matrix.arch }}/${{ matrix.configuration }}/
+          if-no-files-found: error
+
   combine_hashes:
     needs: [build]
     runs-on: ubuntu-latest
@@ -76,7 +143,9 @@ jobs:
         shell: bash
         run: |
           echo "$HASHES" | jq -r '.[] | @base64d' | sed "/^$/d" > hashes.txt
-          echo "hashes=$(cat hashes.txt | base64 -w0)" >> "$GITHUB_OUTPUT"
+          cat hashes.txt
+          echo "hashes=$(base64 -w0 hashes.txt)" >> "$GITHUB_OUTPUT"
+
   provenance:
     needs: [combine_hashes]
     if: startsWith(github.ref, 'refs/tags/')
@@ -84,37 +153,39 @@ jobs:
       actions: read # To read the workflow path.
       id-token: write # To sign the provenance.
       contents: write # To add assets to a release.
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+    # SLSA's reusable workflows must be referenced by their full vX.Y.Z tag, not by commit SHA.
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
-      base64-subjects: "${{ needs.combine_hashes.outputs.hashes }}" 
+      base64-subjects: "${{ needs.combine_hashes.outputs.hashes }}"
       provenance-name: LGTV Companion Setup.intoto.jsonl
       draft-release: false
-      upload-assets: false # Optional: Upload to a new release
+      upload-assets: false
+
   release:
     needs: [build, provenance]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
     permissions:
-      contents: write # To add assets to a release.
+      contents: write # To create the draft release.
     steps:
-      - name: Download x64 Installer
-        uses: actions/download-artifact@v4
+      - name: Download installers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: LGTVCompanion-Setup-Release-x64
-      - name: Download arm64 Installer
-        uses: actions/download-artifact@v4
-        with:
-          name: LGTVCompanion-Setup-Release-arm64
-      - name: Download Provenance
-        uses: actions/download-artifact@v4
+          pattern: LGTVCompanion-Setup-Release-*
+          merge-multiple: true
+      - name: Download provenance
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: LGTV Companion Setup.intoto.jsonl
-      - name: Upload assets
-        uses: softprops/action-gh-release@v2
+      - name: Create draft release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
             LGTV Companion Setup x64.msi
             LGTV Companion Setup ARM64.msi
             LGTV Companion Setup.intoto.jsonl
+          fail_on_unmatched_files: true
           draft: true
+          # Tags with a suffix, such as v5.8.0-beta1, become pre-releases: no auto-update, no WinGet.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true

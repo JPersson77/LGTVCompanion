@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="LGTVCompanionUI.AboutPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <Grid Padding="{StaticResource PagePadding}">
+            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+                <TextBlock Text="About" Style="{StaticResource PageTitleStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE7F4;" FontSize="28" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="LGTV Companion" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="VersionText" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <Button x:Name="CheckUpdatesButton" Grid.Column="2" Content="Check for updates" VerticalAlignment="Center" Click="OnCheckUpdatesClick" />
+                        </Grid>
+                        <StackPanel x:Name="UpdatePanel" Visibility="Collapsed">
+                            <Border Style="{StaticResource RowDividerStyle}" />
+                            <StackPanel Padding="16,12,16,12" Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                    <ProgressRing x:Name="UpdateProgress" IsActive="False" Visibility="Collapsed" Width="18" Height="18" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="UpdateStatus" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ScrollViewer x:Name="UpdateNotesScroller" Visibility="Collapsed" MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="UpdateNotes" Style="{StaticResource RowDescriptionStyle}" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,0,16,0" />
+                                </ScrollViewer>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button x:Name="UpdateButton" Content="Update" Style="{StaticResource AccentButtonStyle}" Visibility="Collapsed" Click="OnUpdateClick" />
+                                    <HyperlinkButton Content="Releases and changelog" NavigateUri="https://github.com/JPersson77/LGTVCompanion/releases" VerticalAlignment="Center" Padding="0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <StackPanel Padding="16,12,16,12" Spacing="4">
+                            <TextBlock Text="Controls LG webOS TVs and displays from the PC: power them on and off with the PC, blank the screen when idle, and more." Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="© 2021-2026 Jörgen Persson" Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="Links" Style="{StaticResource SectionHeaderStyle}" />
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Source code and documentation" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <HyperlinkButton Grid.Column="1" Content="GitHub" NavigateUri="https://github.com/JPersson77/LGTVCompanion" VerticalAlignment="Center" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Help and discussion" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <HyperlinkButton Grid.Column="1" Content="Discord" Click="OnDiscordClick" VerticalAlignment="Center" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource RowStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Support your local Software Developer?" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="This is free software, but your support is appreciated" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <HyperlinkButton Grid.Column="1" Content="Donate" Click="OnDonateClick" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+                <Expander Margin="0,12,0,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Expanding="OnContributorsExpanding">
+                    <Expander.Header>
+                        <StackPanel Margin="0,12,0,12">
+                            <TextBlock Text="Contributors" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="The people who have helped build LGTV Companion" Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                    </Expander.Header>
+                    <StackPanel Spacing="8">
+                        <ProgressRing x:Name="ContributorsProgress" IsActive="False" Visibility="Collapsed" Width="24" Height="24" HorizontalAlignment="Left" />
+                        <VariableSizedWrapGrid x:Name="ContributorsGrid" Orientation="Horizontal" ItemWidth="200" ItemHeight="44" />
+                        <HyperlinkButton Content="View all on GitHub" NavigateUri="https://github.com/JPersson77/LGTVCompanion/graphs/contributors" Padding="0" />
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>
