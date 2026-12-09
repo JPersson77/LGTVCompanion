@@ -10,7 +10,7 @@
     <OutputName>$(MSBuildProjectName) $(Platform)</OutputName>
     <DefineConstants>$(DefineConstants);WinUIDir=$(MSBuildProjectDirectory)\..\$(Platform)\$(Configuration)\LGTV Companion UI WinUI\</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+  <PropertyGroup>
     <!--ICE03: a few language resources (.mui) of the Windows App Runtime carry a language id that Windows Installer does not know-->
     <SuppressIces>ICE91;ICE03</SuppressIces>
   </PropertyGroup>
