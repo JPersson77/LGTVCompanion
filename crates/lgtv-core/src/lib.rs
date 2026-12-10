@@ -6,6 +6,7 @@ pub mod config;
 pub mod help;
 pub mod lg_api;
 pub mod paths;
+pub mod power;
 pub mod tools;
 pub mod wol;
 

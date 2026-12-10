@@ -6,3 +6,9 @@ edition = "2024"
 [dependencies]
 # Default features only: without `preserve_order`, objects stay sorted like nlohmann's.
 serde_json = "1"
+# Async runtime pieces: UDP/TCP (`net`), timers (`time`), `select!` (`macros`).
+tokio = { version = "1", features = ["net", "time", "macros"] }
+
+[dev-dependencies]
+# `test-util` lets tests pause the clock, so timing tests run instantly.
+tokio = { version = "1", features = ["rt", "macros", "test-util"] }

@@ -15,13 +15,18 @@ use std::io::Write;
 // PORT-NOTE: the C++ CLI always exits with 0, also on errors. Kept.
 // PORT-NOTE: C++ calls SetThreadExecutionState(ES_AWAYMODE_REQUIRED) while running
 // (Windows only); not ported yet (Windows per-OS module, milestone M9).
-fn main() {
+//
+// `#[tokio::main]` starts one async runtime for the whole run and runs `main` on it,
+// like creating a boost::asio io_context and calling run() on the main thread.
+// "current_thread": everything runs on this one thread; tasks take turns at `.await`.
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
     // `args_os` + lossy conversion: never panics on non-UTF-8 arguments.
     let args: Vec<String> = std::env::args_os()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     let mut stdout = std::io::stdout().lock();
-    run(&args, &mut stdout);
+    run(&args, &mut stdout).await;
 }
 
 /// Write `text` and flush, so each result appears as soon as it is ready.
@@ -32,7 +37,7 @@ fn print(out: &mut impl Write, text: &str) {
 }
 
 /// Port of: LGTV Companion Console/Console.cpp main()
-fn run(args: &[String], out: &mut impl Write) {
+async fn run(args: &[String], out: &mut impl Write) {
     let program = args.first().map(String::as_str).unwrap_or("lgtvcli");
     let args = args.get(1..).unwrap_or_default();
 
@@ -73,7 +78,7 @@ fn run(args: &[String], out: &mut impl Write) {
                     continue;
                 }
                 Command::Help => help::help_text(),
-                _ => executor.execute(&parsed),
+                _ => executor.execute(&parsed).await,
             },
         };
         print(out, &output.render(&result));

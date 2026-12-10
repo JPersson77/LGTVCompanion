@@ -95,6 +95,19 @@ fn device_selection() {
 }
 
 #[test]
+fn poweron_without_pairing_key_sends_nothing() {
+    // fails at once, before any Wake-on-LAN (as C++); needs no network
+    assert_eq!(
+        cli(&["-poweron", "Device2"]),
+        format!("{{\"Device2\":{NO_KEY}}}\n")
+    );
+    assert_eq!(
+        cli(&["-screenon", "Bedroom"]),
+        format!("{{\"Device2\":{NO_KEY}}}\n")
+    );
+}
+
+#[test]
 fn several_commands_one_line_each() {
     assert_eq!(
         cli(&["-foo", "-volume", "-mute", "Device1"]),
@@ -109,12 +122,12 @@ fn several_commands_one_line_each() {
 #[test]
 fn friendly_output() {
     assert_eq!(
-        cli(&["-of", "-poweron", "Device1"]),
+        cli(&["-of", "-mute", "Device1"]),
         "{\n    \"Device1\": {\n        \"error\": \"Not implemented yet.\"\n    }\n}\n"
     );
     // -od switches back
     assert_eq!(
-        cli(&["-of", "-od", "-poweron", "Device1"]),
+        cli(&["-of", "-od", "-mute", "Device1"]),
         format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
     );
 }
