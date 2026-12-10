@@ -6,9 +6,23 @@ edition = "2024"
 [dependencies]
 # Default features only: without `preserve_order`, objects stay sorted like nlohmann's.
 serde_json = "1"
-# Async runtime pieces: UDP/TCP (`net`), timers (`time`), `select!` (`macros`).
-tokio = { version = "1", features = ["net", "time", "macros"] }
+# For writing the config with a custom (4-space) formatter.
+serde = "1"
+# Async runtime pieces: UDP/TCP (`net`), timers (`time`), `select!` (`macros`),
+# the SSAP client's reader task (`rt`) and its reply channels (`sync`).
+tokio = { version = "1", features = ["net", "time", "macros", "rt", "sync"] }
+# WebSocket, without TLS features: TLS comes from tokio-rustls in tls.rs (plan.md,
+# decision 2026-12-11).
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# TLS with the `ring` provider only (CLAUDE.md "Technical decisions").
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# The Stream/Sink traits that tokio-tungstenite's API is built on (already one of its
+# own dependencies).
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [dev-dependencies]
 # `test-util` lets tests pause the clock, so timing tests run instantly.
 tokio = { version = "1", features = ["rt", "macros", "test-util"] }
+# Self-signed certificate for the mock TV, generated when the tests run.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }

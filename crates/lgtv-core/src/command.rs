@@ -32,6 +32,9 @@ pub enum Command {
     PowerOff,
     /// `-screenoff`
     ScreenOff,
+    /// `-pair`: register with the TV, showing the pairing prompt if needed, and save
+    /// the new key. New in the Rust port (approved addition, plan.md).
+    Pair,
     /// A plain SSAP request to `ssap://<uri>`; `payload` None means no payload key.
     Request { uri: String, payload: Option<Value> },
     /// One setting from the settings table, sent via luna `setSystemSettings`.
@@ -211,6 +214,9 @@ pub fn parse_command(words: &[String]) -> Result<ParsedCommand, ParseError> {
         "poweron" | "screenon" => parsed(Command::PowerOn, 1),
         "poweroff" => parsed(Command::PowerOff, 1),
         "screenoff" => parsed(Command::ScreenOff, 1),
+
+        // SETUP (new in the Rust port)
+        "pair" => parsed(Command::Pair, 1),
 
         // SET HDMI INPUT: -sethdmiX … or -sethdmi X …
         c if c.starts_with("sethdmi") => {
@@ -625,6 +631,14 @@ mod tests {
         assert_eq!(p.command, Command::PowerOn);
         assert_eq!(p.devices, ["Device1", "OLED"]);
         assert!(devices(&["-poweroff"]).is_empty());
+    }
+
+    #[test]
+    fn pair_takes_devices() {
+        let p = parse(&["-PAIR", "Device2", "Bedroom TV"]).unwrap();
+        assert_eq!(p.command, Command::Pair);
+        assert_eq!(p.devices, ["Device2", "Bedroom TV"]);
+        assert!(devices(&["-pair"]).is_empty());
     }
 
     #[test]

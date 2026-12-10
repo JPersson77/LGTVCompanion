@@ -29,6 +29,20 @@ pub const LG_LUNA_ADJUST_CURVE_PRESET: &str =
 pub const LG_LUNA_SET_TPC: &str = "luna://com.webos.service.oledepl/setTemporalPeakControl";
 pub const LG_LUNA_SET_GSR: &str = "luna://com.webos.service.oledepl/setGlobalStressReduction";
 
+// Requests defined as C++ string literals (`#define`s in Common/lg_api.h). Copied
+// verbatim; the test `cpp_string_defines_match_lg_api_h` fails if lg_api.h changes.
+// Port of: Common/lg_api.h LG_HANDSHAKE_NOTPAIRED_V3, LG_HANDSHAKE_PAIRED_V3
+// (generic, signature-free V3 manifest; V1/V2 are legacy and not ported),
+// JSON_LUNA_SET_WOL, JSON_LUNA_CLOSE_ALERT.
+/// Register without a pairing key: the TV shows the pairing prompt.
+pub const LG_HANDSHAKE_NOTPAIRED_V3: &str = r##"{"type":"register","id":"register_0","payload":{"forcePairing":false,"pairingType":"PROMPT","manifest":{"manifestVersion":1,"permissions":["LAUNCH","LAUNCH_WEBAPP","APP_TO_APP","CLOSE","TEST_OPEN","TEST_PROTECTED","CONTROL_AUDIO","CONTROL_DISPLAY","CONTROL_INPUT_JOYSTICK","CONTROL_INPUT_MEDIA_RECORDING","CONTROL_INPUT_MEDIA_PLAYBACK","CONTROL_INPUT_TV","CONTROL_POWER","CONTROL_TV_SCREEN","READ_APP_STATUS","READ_CURRENT_CHANNEL","READ_INPUT_DEVICE_LIST","READ_NETWORK_STATE","READ_RUNNING_APPS","READ_TV_CHANNEL_LIST","WRITE_NOTIFICATION_TOAST","READ_POWER_STATE","READ_COUNTRY_INFO","READ_SETTINGS","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","WRITE_SETTINGS","WRITE_NOTIFICATION_ALERT","READ_INSTALLED_APPS","READ_RUNNING_APPS","READ_UPDATE_INFO"]}}}"##;
+/// Register with a pairing key; `#CLIENTKEY#` is replaced by the key.
+pub const LG_HANDSHAKE_PAIRED_V3: &str = r##"{"type":"register","id":"register_0","payload":{"forcePairing":false,"pairingType":"PROMPT","client-key":"#CLIENTKEY#","manifest":{"manifestVersion":1,"permissions":["LAUNCH","LAUNCH_WEBAPP","APP_TO_APP","CLOSE","TEST_OPEN","TEST_PROTECTED","CONTROL_AUDIO","CONTROL_DISPLAY","CONTROL_INPUT_JOYSTICK","CONTROL_INPUT_MEDIA_RECORDING","CONTROL_INPUT_MEDIA_PLAYBACK","CONTROL_INPUT_TV","CONTROL_POWER","CONTROL_TV_SCREEN","READ_APP_STATUS","READ_CURRENT_CHANNEL","READ_INPUT_DEVICE_LIST","READ_NETWORK_STATE","READ_RUNNING_APPS","READ_TV_CHANNEL_LIST","WRITE_NOTIFICATION_TOAST","READ_POWER_STATE","READ_COUNTRY_INFO","READ_SETTINGS","CONTROL_INPUT_TEXT","CONTROL_MOUSE_AND_KEYBOARD","WRITE_SETTINGS","WRITE_NOTIFICATION_ALERT","READ_INSTALLED_APPS","READ_RUNNING_APPS","READ_UPDATE_INFO"]}}}"##;
+/// Turn on "wake via network" (`wolwowlOnOff`): an alert whose close action sets it.
+pub const JSON_LUNA_SET_WOL: &str = r##"{"id":"luna_request","payload":{"buttons":[{"label":"","onClick":"luna://com.webos.settingsservice/setSystemSettings","params":{"category":"network","settings":{"wolwowlOnOff":"true"}}}],"message":" ","onclose":{"params":{"category":"network","settings":{"wolwowlOnOff":"true"}},"uri":"luna://com.webos.settingsservice/setSystemSettings"},"onfail":{"params":{"category":"network","settings":{"wolwowlOnOff":"true"}},"uri":"luna://com.webos.settingsservice/setSystemSettings"}},"type":"request","uri":"ssap://system.notifications/createAlert"}"##;
+/// Close that alert; `#ARG#` is replaced by the alert ID (after its first `-`).
+pub const JSON_LUNA_CLOSE_ALERT: &str = r##"{"type":"request","id":"closeLunaAlert","uri":"ssap://system.notifications/closeAlert","payload":{"alertId":"com.webos.service.apiadapter-#ARG#"}}"##;
+
 const COMMANDS_H: &str = include_str!("../../../Common/lg_api_commands.h");
 const BUTTONS_H: &str = include_str!("../../../Common/lg_api_buttons.h");
 
@@ -151,6 +165,52 @@ mod tests {
         assert!(list.starts_with("LEFT RIGHT UP DOWN "));
         assert!(list.ends_with("8 9 "));
         assert_eq!(list.matches("AMAZON ").count(), 2);
+    }
+
+    /// The value of `#define NAME L"…"` (or `"…"`) in lg_api.h, with `\"` and `\\`
+    /// unescaped.
+    fn cpp_string_define(header: &str, name: &str) -> String {
+        let line = header
+            .lines()
+            .find(|line| {
+                let mut words = line.split_whitespace();
+                words.next() == Some("#define") && words.next() == Some(name)
+            })
+            .unwrap_or_else(|| panic!("#define {name} not found in lg_api.h"));
+        let start = line.find('"').expect("no string literal") + 1;
+        let mut value = String::new();
+        let mut chars = line[start..].chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => value.push(chars.next().expect("dangling backslash")),
+                '"' => return value,
+                c => value.push(c),
+            }
+        }
+        panic!("unterminated string literal for {name}");
+    }
+
+    #[test]
+    fn cpp_string_defines_match_lg_api_h() {
+        let header = include_str!("../../../Common/lg_api.h");
+        let defines = [
+            ("LG_HANDSHAKE_NOTPAIRED_V3", LG_HANDSHAKE_NOTPAIRED_V3),
+            ("LG_HANDSHAKE_PAIRED_V3", LG_HANDSHAKE_PAIRED_V3),
+            ("JSON_LUNA_SET_WOL", JSON_LUNA_SET_WOL),
+            ("JSON_LUNA_CLOSE_ALERT", JSON_LUNA_CLOSE_ALERT),
+        ];
+        for (name, rust_copy) in defines {
+            assert_eq!(cpp_string_define(header, name), rust_copy, "{name} differs");
+        }
+        // and they are valid JSON (after filling in the placeholders)
+        for text in [
+            LG_HANDSHAKE_NOTPAIRED_V3.to_string(),
+            LG_HANDSHAKE_PAIRED_V3.replace("#CLIENTKEY#", "key"),
+            JSON_LUNA_SET_WOL.to_string(),
+            JSON_LUNA_CLOSE_ALERT.replace("#ARG#", "1"),
+        ] {
+            serde_json::from_str::<Value>(&text).expect("valid JSON");
+        }
     }
 
     #[test]

@@ -246,6 +246,48 @@ impl Config {
 
 /// The `"LGTV Companion"` object, mirroring where nlohmann's `operator[]` would throw:
 /// a non-object root, or a non-object (non-null) settings node.
+/// Store a new pairing key for `device_id` in the configuration file: the file is read
+/// again, only `SessionKey` of that device changes, and everything else (unknown
+/// fields included) is written back.
+///
+/// Port of: LGTV Companion Service/web_os_client.cpp setSessionKey()
+// PORT-NOTE: if the file can't be read, C++ still writes its empty document, i.e.
+// the text `null`, over the configuration. Here nothing is written and an error is
+// returned instead. C++ serialises a mutex around this; not needed in the CLI
+// (pairing runs one device at a time).
+pub fn save_session_key(path: &Path, device_id: &str, key: &str) -> std::io::Result<()> {
+    let bytes = std::fs::read(path)?;
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    let mut document: Value = serde_json::from_slice(bytes).map_err(std::io::Error::other)?;
+    let device = document
+        .as_object_mut()
+        .ok_or_else(|| std::io::Error::other("configuration is not a JSON object"))?
+        .entry(device_id)
+        .or_insert_with(|| Value::Object(Map::new()));
+    let device = device
+        .as_object_mut()
+        .ok_or_else(|| std::io::Error::other(format!("{device_id} is not a JSON object")))?;
+    device.insert("SessionKey".to_string(), Value::String(key.to_string()));
+    std::fs::write(path, to_cpp_file_text(&document))
+}
+
+/// Format a JSON document like nlohmann `o << std::setw(4) << json << std::endl`:
+/// 4-space indent, keys sorted, a final newline. On Windows the C++ `std::ofstream`
+/// (text mode) writes CRLF line endings, so this does too.
+pub fn to_cpp_file_text(document: &Value) -> String {
+    let mut bytes = Vec::new();
+    let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+    let mut serializer = serde_json::Serializer::with_formatter(&mut bytes, formatter);
+    // Serialising a `Value` into memory can't fail.
+    serde::Serialize::serialize(document, &mut serializer).expect("serialise JSON");
+    let mut text = String::from_utf8(bytes).expect("serde_json writes UTF-8");
+    text.push('\n');
+    if cfg!(windows) {
+        text = text.replace('\n', "\r\n");
+    }
+    text
+}
+
 fn prefs_node(raw: &Value) -> Result<Option<&Map<String, Value>>, ConfigError> {
     match raw {
         Value::Null => Ok(None),
@@ -567,6 +609,51 @@ mod tests {
         assert_eq!(ids(&["oled42c2"]), ["Device1"]);
         assert_eq!(ids(&["BEDROOM", "Device1"]), ["Device1", "Device2"]);
         assert!(ids(&["nope"]).is_empty());
+    }
+
+    #[test]
+    fn cpp_file_text_layout() {
+        let document: Value = serde_json::from_str(
+            r#"{"Device1": {"MAC": ["aa"], "IP": "1.2.3.4", "Empty": [], "Obj": {}},
+                "LGTV Companion": {"Version": 3}}"#,
+        )
+        .unwrap();
+        let expected = "{\n    \"Device1\": {\n        \"Empty\": [],\n        \"IP\": \"1.2.3.4\",\n        \"MAC\": [\n            \"aa\"\n        ],\n        \"Obj\": {}\n    },\n    \"LGTV Companion\": {\n        \"Version\": 3\n    }\n}\n";
+        let expected = if cfg!(windows) {
+            expected.replace('\n', "\r\n")
+        } else {
+            expected.to_string()
+        };
+        assert_eq!(to_cpp_file_text(&document), expected);
+    }
+
+    #[test]
+    fn save_session_key_amends_only_the_key() {
+        let dir = std::env::temp_dir().join(format!("lgtvc-cfg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"Device1": {"SessionKey": "old", "Unknown": [1, 2]},
+                "Device2": {"SessionKey": "keep"},
+                "LGTV Companion": {"Version": 3, "Future": true}}"#,
+        )
+        .unwrap();
+        save_session_key(&path, "Device1", "new").unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({
+                "Device1": {"SessionKey": "new", "Unknown": [1, 2]},
+                "Device2": {"SessionKey": "keep"},
+                "LGTV Companion": {"Version": 3, "Future": true}
+            })
+        );
+        // a missing file is an error, and nothing is created
+        let missing = dir.join("missing.json");
+        assert!(save_session_key(&missing, "Device1", "x").is_err());
+        assert!(!missing.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// serde_json must keep object keys sorted (like nlohmann's std::map). If a

@@ -7,8 +7,11 @@
 
 use lgtv_core::command::{Command, ParsedCommand};
 use lgtv_core::config::{Config, Device};
+use lgtv_core::pairing::{self, PairReport};
 use lgtv_core::power::{self, PowerOnOutcome};
+use lgtv_core::ssap::Timeouts;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
@@ -20,13 +23,19 @@ pub trait Executor {
 
 /// Connects to the TVs directly.
 pub struct DirectExecutor<'a> {
-    // `'a` is a lifetime: the executor borrows the config and must not outlive it.
+    // `'a` is a lifetime: the executor borrows the config (and its path) and must not
+    // outlive them.
     config: &'a Config,
+    /// Where `config` was loaded from; `-pair` writes new keys there.
+    config_path: &'a Path,
 }
 
 impl<'a> DirectExecutor<'a> {
-    pub fn new(config: &'a Config) -> Self {
-        DirectExecutor { config }
+    pub fn new(config: &'a Config, config_path: &'a Path) -> Self {
+        DirectExecutor {
+            config,
+            config_path,
+        }
     }
 
     /// Port of: LGTV Companion Console/Console.cpp ProcessEvent()
@@ -61,6 +70,14 @@ impl<'a> DirectExecutor<'a> {
                 while let Some(joined) = tasks.join_next().await {
                     let (id, result) = joined.expect("power-on task panicked");
                     response.insert(id, result);
+                }
+            }
+            Command::Pair => {
+                // One device at a time, so two TVs never show prompts at once
+                // (plan.md decision 2026-12-11).
+                for device in devices {
+                    let result = pair(device, self.config_path).await;
+                    response.insert(device.id.clone(), result);
                 }
             }
             _ => {
@@ -122,6 +139,39 @@ async fn power_on(device: &Device, timeout: Duration) -> Value {
             "error": "Could not power on device.",
             "timeOut": timeout.as_secs()
         }),
+    }
+}
+
+/// `-pair` for one device. Output texts: plan.md decision 2026-12-11. The pairing
+/// key is never printed.
+async fn pair(device: &Device, config_path: &Path) -> Value {
+    let timeouts = Timeouts::default();
+    match pairing::pair_device(device, config_path, timeouts).await {
+        Ok(PairReport::Paired {
+            wake_on_lan_enabled: true,
+        }) => json!({ "info": "Paired. Wake-on-LAN enabled on the TV." }),
+        Ok(PairReport::Paired {
+            wake_on_lan_enabled: false,
+        }) => json!({
+            "info": "Paired.",
+            "warning": "Could not enable Wake-on-LAN on the TV."
+        }),
+        Ok(PairReport::AlreadyPaired) => json!({ "info": "Already paired." }),
+        Ok(PairReport::Rejected(detail)) => {
+            let mut result = json!({ "error": "Pairing was rejected on the TV." });
+            // The TV's own error text, when it sent one (decision 2026-12-11).
+            if let Some(detail) = detail {
+                result["detail"] = Value::String(detail);
+            }
+            result
+        }
+        Ok(PairReport::PromptTimedOut) => json!({
+            "error": format!(
+                "No response to the pairing prompt within {} seconds.",
+                timeouts.pairing_prompt.as_secs()
+            )
+        }),
+        Err(error) => json!({ "error": error.to_string() }),
     }
 }
 

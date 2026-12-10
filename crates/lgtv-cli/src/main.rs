@@ -54,7 +54,8 @@ async fn run(args: &[String], out: &mut impl Write) {
     }
     let commands = split_command_line(args);
 
-    let config = match Config::load(&paths::config_file()) {
+    let config_path = paths::config_file();
+    let config = match Config::load(&config_path) {
         Ok(config) => config,
         Err(_) => return print_error(out, "Could not load the configuration file."),
     };
@@ -66,7 +67,7 @@ async fn run(args: &[String], out: &mut impl Write) {
         );
     }
 
-    let mut executor = DirectExecutor::new(&config);
+    let mut executor = DirectExecutor::new(&config, &config_path);
     let mut output = Output::new();
     for words in &commands {
         let result = match parse_command(words) {

@@ -5,8 +5,11 @@ pub mod command;
 pub mod config;
 pub mod help;
 pub mod lg_api;
+pub mod pairing;
 pub mod paths;
 pub mod power;
+pub mod ssap;
+pub mod tls;
 pub mod tools;
 pub mod wol;
 
