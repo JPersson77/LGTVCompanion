@@ -81,6 +81,8 @@ public:
 	std::string							getAsString(void);
 	void								resetSessionKeys(bool);
 	bool								isInitialised(void);
+	// The file of the data folder that writeToDisk() writes, e.g. to save preferences that were read from another file
+	void								setConfigurationFile(std::wstring configuration_file_name);
 	Preferences(std::wstring configuration_file_name);
 	~Preferences() {};
 };
