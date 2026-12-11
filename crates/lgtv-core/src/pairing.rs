@@ -115,6 +115,24 @@ pub async fn register_with_notice(
     result
 }
 
+/// Register with the stored key, as the C++ CLI does before every TV command: true
+/// if the TV's first answer is "registered". Anything else (for a wrong key, the
+/// TV's "PROMPT" answer) means the key isn't valid; unlike [`register`] this never
+/// waits for the user. The caller then closes the connection.
+///
+/// Port of: LGTV Companion Console/Console.cpp SendRequest(), PowerOnDevice()
+/// (register, first read, `type != "registered"` → "Invalid pairing key.")
+pub async fn register_existing(client: &mut SsapClient, key: &str) -> Result<bool, SsapError> {
+    let timeouts = client.timeouts();
+    let mut replies = client.route(REGISTER_ID);
+    let result = match client.send_text(handshake(key)).await {
+        Ok(()) => receive(&mut replies, timeouts.reply).await,
+        Err(error) => Err(error),
+    };
+    client.unroute(REGISTER_ID);
+    Ok(result?["type"] == "registered")
+}
+
 /// Turn on "wake via network" on the TV (setting `wolwowlOnOff`), as the service
 /// does right after pairing: create an alert whose close action changes the setting,
 /// then close the alert. Returns whether both steps succeeded.

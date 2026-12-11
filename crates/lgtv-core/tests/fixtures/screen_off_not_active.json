@@ -1,0 +1,1 @@
+{"type":"error","id":"ID","error":"500 Application error","payload":{"errorCode":"-101","errorText":"The current state must be 'Active'","returnValue":false,"state":"Screen Off"}}

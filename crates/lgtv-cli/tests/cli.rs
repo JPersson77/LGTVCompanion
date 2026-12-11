@@ -135,7 +135,7 @@ fn friendly_output() {
 #[test]
 fn key_output() {
     assert_eq!(
-        cli(&["-ok", "error", "-poweroff"]),
+        cli(&["-ok", "error", "-mute"]),
         "\"Not implemented yet.\"\n\"No pairing key. Check the device configuration in LGTV Companion UI\"\n"
     );
 }

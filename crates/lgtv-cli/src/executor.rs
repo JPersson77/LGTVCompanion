@@ -10,7 +10,7 @@ use lgtv_core::command::{Command, ParsedCommand};
 use lgtv_core::config::{Config, Device};
 use lgtv_core::discovery::{self, FoundTv};
 use lgtv_core::pairing::{self, PairReport};
-use lgtv_core::power::{self, PowerOnOutcome};
+use lgtv_core::power::{self, OffAction, OffOutcome, PowerOnOutcome};
 use lgtv_core::setup::{self, AddError, AddOutcome, AddRequest};
 use lgtv_core::ssap::Timeouts;
 use serde_json::{Map, Value, json};
@@ -52,12 +52,16 @@ impl<'a> DirectExecutor<'a> {
         // order in which the devices finish.
         let mut response = Map::new();
         match command {
-            Command::PowerOn => {
-                // PORT-NOTE: C++ CLI powers the devices on one after the other (and,
-                // because `bTerminateThread` is never reset, only the first one gets
-                // magic packets). Like the service, all selected devices are powered
-                // on at once (plan.md decision 2026-12-09).
-                let timeout = power_on_timeout(self.config);
+            Command::PowerOn | Command::PowerOff | Command::ScreenOff => {
+                // PORT-NOTE: C++ CLI handles the devices one after the other (and, for
+                // power-on, because `bTerminateThread` is never reset, only the first
+                // one gets magic packets). Like the service, all selected devices run
+                // at once (plan.md decisions 2026-12-09, M5).
+                let job = match command {
+                    Command::PowerOn => PowerJob::On(power_on_timeout(self.config)),
+                    Command::PowerOff => PowerJob::Off(OffAction::PowerOff),
+                    _ => PowerJob::Off(OffAction::ScreenOff),
+                };
                 // A JoinSet is a group of tasks running side by side on the runtime,
                 // like a list of std::future you wait on in completion order.
                 let mut tasks = JoinSet::new();
@@ -66,12 +70,15 @@ impl<'a> DirectExecutor<'a> {
                     // outlive this function, so it can't borrow from `self`.
                     let device = device.clone();
                     tasks.spawn(async move {
-                        let result = power_on(&device, timeout).await;
+                        let result = match job {
+                            PowerJob::On(timeout) => power_on(&device, timeout).await,
+                            PowerJob::Off(action) => power_off(&device, action).await,
+                        };
                         (device.id, result)
                     });
                 }
                 while let Some(joined) = tasks.join_next().await {
-                    let (id, result) = joined.expect("power-on task panicked");
+                    let (id, result) = joined.expect("power task panicked");
                     response.insert(id, result);
                 }
             }
@@ -226,16 +233,66 @@ async fn power_on(device: &Device, timeout: Duration) -> Value {
     if let Some(error) = missing_key_error(device) {
         return error;
     }
-    match power::power_on(device, timeout).await {
-        // Milestone M2 (temporary, plan.md decision 2026-12-09): M5 prints the
-        // getPowerState payload here, as C++ does.
-        PowerOnOutcome::Answered => json!({
-            "info": "TV answered on its network port (power state check comes in M5)."
-        }),
-        PowerOnOutcome::TimedOut => json!({
+    power_on_result(power::power_on(device, timeout).await, timeout)
+}
+
+/// What `-poweron` prints: the last getPowerState payload, as C++ does.
+///
+/// Port of: LGTV Companion Console/Console.cpp PowerOnDevice() (output format)
+fn power_on_result(outcome: PowerOnOutcome, timeout: Duration) -> Value {
+    match outcome {
+        PowerOnOutcome::PoweredOn(payload) => json!({ "payload": payload }),
+        PowerOnOutcome::InvalidKey => json!({ "error": "Invalid pairing key." }),
+        PowerOnOutcome::Failed => json!({
             "error": "Could not power on device.",
             "timeOut": timeout.as_secs()
         }),
+    }
+}
+
+/// Which power command a device task runs (copied into each task).
+#[derive(Clone, Copy)]
+enum PowerJob {
+    /// `-poweron` / `-screenon`, with `PowerOnTimeOut`.
+    On(Duration),
+    /// `-poweroff` / `-screenoff`.
+    Off(OffAction),
+}
+
+/// `-poweroff` / `-screenoff` for one device.
+async fn power_off(device: &Device, action: OffAction) -> Value {
+    if let Some(error) = missing_key_error(device) {
+        return error;
+    }
+    off_result(power::power_off(device, action).await)
+}
+
+/// What `-poweroff` / `-screenoff` print (plan.md M5 decisions): the TV's reply to
+/// the request, or the getPowerState reply when nothing had to be done.
+fn off_result(outcome: OffOutcome) -> Value {
+    match outcome {
+        OffOutcome::Reply(reply) => reply_result(&reply.frame),
+        OffOutcome::InvalidKey => json!({ "error": "Invalid pairing key." }),
+        OffOutcome::Unreachable => {
+            json!({ "error": "The device did not answer; it is probably off." })
+        }
+        OffOutcome::Failed(error) => json!({ "error": error.to_string() }),
+    }
+}
+
+/// A TV reply as the C++ CLI prints it: the payload of a response, the text of an
+/// error.
+///
+/// Port of: LGTV Companion Console/Console.cpp SendRequest() (reply handling, not luna)
+fn reply_result(frame: &Value) -> Value {
+    match frame["type"].as_str() {
+        Some("response") => json!({ "payload": frame["payload"] }),
+        Some("error") => match frame["error"].as_str() {
+            Some(text) => json!({ "error": text }),
+            // PORT-NOTE: typo ("occured") kept from C++.
+            None => json!({ "error": "An unknown error occured" }),
+        },
+        _ => json!({ "error": "Invalid response from device." }),
     }
 }
 
@@ -330,6 +387,56 @@ mod tests {
         assert_eq!(
             scan_result(&found, &macs, &config).to_string(),
             r#"{"devices":[{"device":"Device1","ip":"192.168.1.56","mac":"A8:23:FE:01:02:03","model":"OLED65CX6LA","name":"OLED65CX6LA","udn":"uuid:56"},{"ip":"192.168.1.57","model":"OLED65CX6LA","name":"","udn":"uuid:57"}]}"#
+        );
+    }
+
+    #[test]
+    fn power_on_results() {
+        let timeout = Duration::from_secs(40);
+        let payload = json!({"returnValue": true, "state": "Active"});
+        assert_eq!(
+            power_on_result(PowerOnOutcome::PoweredOn(payload), timeout).to_string(),
+            r#"{"payload":{"returnValue":true,"state":"Active"}}"#
+        );
+        assert_eq!(
+            power_on_result(PowerOnOutcome::Failed, timeout).to_string(),
+            r#"{"error":"Could not power on device.","timeOut":40}"#
+        );
+        assert_eq!(
+            power_on_result(PowerOnOutcome::InvalidKey, timeout).to_string(),
+            r#"{"error":"Invalid pairing key."}"#
+        );
+    }
+
+    #[test]
+    fn off_results() {
+        use lgtv_core::power::OffReply;
+        let reply = |frame: Value| {
+            off_result(OffOutcome::Reply(OffReply { acted: true, frame })).to_string()
+        };
+        assert_eq!(
+            reply(json!({"type": "response", "id": "x", "payload": {"returnValue": true}})),
+            r#"{"payload":{"returnValue":true}}"#
+        );
+        assert_eq!(
+            reply(json!({"type": "error", "error": "500 Application error"})),
+            r#"{"error":"500 Application error"}"#
+        );
+        assert_eq!(
+            reply(json!({"type": "error"})),
+            r#"{"error":"An unknown error occured"}"#
+        );
+        assert_eq!(
+            reply(json!({"type": "registered"})),
+            r#"{"error":"Invalid response from device."}"#
+        );
+        assert_eq!(
+            off_result(OffOutcome::Unreachable).to_string(),
+            r#"{"error":"The device did not answer; it is probably off."}"#
+        );
+        assert_eq!(
+            off_result(OffOutcome::Failed(lgtv_core::ssap::SsapError::ReplyTimeout)).to_string(),
+            r#"{"error":"No response from the device."}"#
         );
     }
 

@@ -455,3 +455,24 @@ async fn setup_pairing_rejected() {
         SetupPairReport::Rejected(Some("403 User rejected pairing".to_string()))
     );
 }
+
+/// Before a TV command the stored key must be "registered" at once; a PROMPT answer
+/// (wrong key) is reported as invalid without waiting for the user.
+#[tokio::test]
+async fn register_existing_key() {
+    let tv = MockTv::start(false, |frame| vec![reply(STORED_KEY, frame)]).await;
+    let mut client = tv.connect(Timeouts::default()).await;
+    assert!(
+        pairing::register_existing(&mut client, "STOREDKEY")
+            .await
+            .unwrap()
+    );
+
+    let tv = MockTv::start(false, |frame| vec![reply(PROMPT, frame)]).await;
+    let mut client = tv.connect(Timeouts::default()).await;
+    assert!(
+        !pairing::register_existing(&mut client, "WRONG")
+            .await
+            .unwrap()
+    );
+}

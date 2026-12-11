@@ -255,3 +255,154 @@ async fn capture_scan_one() {
     let found = scan_one(ip, SCAN_ONE_TIME).await;
     println!("after {:?}: {found:?}", started.elapsed());
 }
+
+/// M5: connect over TLS and register with `LGTV_KEY` (no prompt). `None` if the TV
+/// doesn't answer or doesn't accept the key.
+async fn paired_client(ip: &str, connect: Duration) -> Option<lgtv_core::ssap::SsapClient> {
+    use lgtv_core::pairing::{Registration, register};
+    use lgtv_core::ssap::{SsapClient, Timeouts};
+    let key = std::env::var("LGTV_KEY").expect("set LGTV_KEY to the paired key");
+    let timeouts = Timeouts {
+        connect,
+        tls: connect,
+        ..Timeouts::default()
+    };
+    let mut client = SsapClient::connect(ip, 3001, true, timeouts).await.ok()?;
+    match register(&mut client, &key).await {
+        Ok(Registration::KeyAccepted) => Some(client),
+        other => {
+            println!("  register: {other:?}");
+            None
+        }
+    }
+}
+
+/// M5: send one request and print the reply (with the time since `start`).
+async fn show(
+    client: &mut lgtv_core::ssap::SsapClient,
+    start: std::time::Instant,
+    label: &str,
+    uri: &str,
+) -> Option<serde_json::Value> {
+    let request = serde_json::json!({"type": "request", "uri": format!("ssap://{uri}")});
+    let at = start.elapsed().as_secs_f32();
+    match client.request(request).await {
+        Ok(reply) => {
+            println!("{at:6.1}s {label}: {reply}");
+            Some(reply)
+        }
+        Err(error) => {
+            println!("{at:6.1}s {label}: error: {error}");
+            None
+        }
+    }
+}
+
+const GET_POWER_STATE: &str = "com.webos.service.tvpower/power/getPowerState";
+const SCREEN_ON: &str = "com.webos.service.tvpower/power/turnOnScreen";
+const SCREEN_OFF: &str = "com.webos.service.tvpower/power/turnOffScreen";
+const POWER_TOGGLE: &str = "system/turnOff";
+
+/// M5: screen-off and screen-on replies, including the "already in that state" ones.
+/// Blanks the screen for about 5 s. Needs `LGTV_KEY`; the TV must be on.
+#[tokio::test]
+#[ignore]
+async fn capture_screen_off_on() {
+    let ip = tv_ip();
+    let start = std::time::Instant::now();
+    let mut client = paired_client(&ip, Duration::from_secs(3))
+        .await
+        .expect("TV on and key accepted");
+    show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+    show(&mut client, start, "turnOnScreen (screen on)", SCREEN_ON).await;
+    show(&mut client, start, "turnOffScreen", SCREEN_OFF).await;
+    show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+    show(&mut client, start, "turnOffScreen (screen off)", SCREEN_OFF).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    show(&mut client, start, "turnOnScreen", SCREEN_ON).await;
+    show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+    client.close().await;
+}
+
+/// Poll getPowerState every 500 ms for `duration`, reconnecting when the connection
+/// is lost; print each reply that differs from the previous one (and connection
+/// changes). Returns the last state seen.
+async fn watch(ip: &str, start: std::time::Instant, duration: Duration) -> Option<String> {
+    let end = tokio::time::Instant::now() + duration;
+    let mut client = None;
+    let mut last = String::new();
+    let mut state = None;
+    while tokio::time::Instant::now() < end {
+        if client.is_none() {
+            client = paired_client(ip, Duration::from_secs(1)).await;
+            let text = if client.is_some() {
+                "connected"
+            } else {
+                "no connection"
+            };
+            if text != last {
+                println!("{:6.1}s {text}", start.elapsed().as_secs_f32());
+                last = text.to_string();
+            }
+        }
+        if let Some(connected) = client.as_mut() {
+            let request =
+                serde_json::json!({"type": "request", "uri": format!("ssap://{GET_POWER_STATE}")});
+            match connected.request(request).await {
+                Ok(mut reply) => {
+                    reply.as_object_mut().map(|r| r.remove("id"));
+                    let text = reply.to_string();
+                    if text != last {
+                        println!(
+                            "{:6.1}s getPowerState: {text}",
+                            start.elapsed().as_secs_f32()
+                        );
+                        last = text;
+                    }
+                    state = reply["payload"]["state"].as_str().map(String::from);
+                }
+                Err(error) => {
+                    println!(
+                        "{:6.1}s connection lost: {error}",
+                        start.elapsed().as_secs_f32()
+                    );
+                    last = "connection lost".into();
+                    client = None;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    state
+}
+
+/// M5: the power toggle from "Active" (off) and from "Active Standby" (on), with the
+/// states in between. TURNS THE TV OFF AND BACK ON. Needs `LGTV_KEY`; the TV on.
+#[tokio::test]
+#[ignore]
+async fn capture_power_toggle() {
+    let ip = tv_ip();
+    let start = std::time::Instant::now();
+    let mut client = paired_client(&ip, Duration::from_secs(3))
+        .await
+        .expect("TV on and key accepted");
+    show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+    show(&mut client, start, "turnOff (on → off)", POWER_TOGGLE).await;
+    client.close().await;
+    let state = watch(&ip, start, Duration::from_secs(25)).await;
+    println!("state before toggling back: {state:?}");
+
+    match paired_client(&ip, Duration::from_secs(3)).await {
+        Some(mut client) => {
+            show(&mut client, start, "getPowerState", GET_POWER_STATE).await;
+            show(&mut client, start, "turnOff (standby → on)", POWER_TOGGLE).await;
+            client.close().await;
+        }
+        None => println!("no connection in standby: turn the TV on with the remote"),
+    }
+    watch(&ip, start, Duration::from_secs(25)).await;
+}

@@ -30,3 +30,20 @@ Captured from a real TV (2026-12-11, `capture_ssdp_and_description`,
 - `getinfo.json`: `ssap://com.webos.service.connectionmanager/getinfo` with the V3
   permissions. The three MACs were masked, then given distinct dummy values
   (wired `…:01`, Wi-Fi `…:02`, Wi-Fi Direct `p2pInfo` `…:03`).
+
+## M5 (power)
+Captured from a real TV (2026-12-11, `capture_screen_off_on`, `capture_power_toggle`;
+OLED CX, TLS; nothing to redact, only the `id`s replaced):
+- `power_state_active.json`, `power_state_screen_off.json`,
+  `power_state_active_standby.json`: `getPowerState` in the three steady states.
+- `power_state_preparing_standby.json`: `getPowerState` about 0.4 s after the power
+  toggle while on: still "Active", with `"processing":"Prepare Active Standby"`
+  (Active Standby 0.5 s later). The connection stays open.
+- `power_state_waking.json`: `getPowerState` right after the toggle from standby:
+  still "Active Standby", with `"processing":"Screen On"`, for about 3 s; then
+  "Active". (The service must wait here, not toggle again.)
+- `power_toggled.json`: the reply to `ssap://system/turnOff`, in both directions.
+- `screen_off_done.json`, `screen_on_done.json`: replies to `turnOffScreen` /
+  `turnOnScreen`; they carry the new state.
+- `screen_off_not_active.json`, `screen_on_not_screen_off.json`: the `"error"`
+  replies when the screen is already off / already on.
