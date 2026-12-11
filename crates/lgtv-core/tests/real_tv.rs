@@ -473,3 +473,21 @@ async fn capture_setting_reads() {
     }
     client.close().await;
 }
+
+/// M8: the reply to `getPointerInputSocket` (read-only: no button is pressed).
+#[tokio::test]
+#[ignore]
+async fn capture_pointer_socket() {
+    use serde_json::json;
+    let ip = tv_ip();
+    let mut client = paired_client(&ip, Duration::from_secs(3))
+        .await
+        .expect("TV is on and accepts LGTV_KEY");
+    let request = json!({"type": "request",
+                         "uri": "ssap://com.webos.service.networkinput/getPointerInputSocket"});
+    println!(
+        "getPointerInputSocket: {}",
+        client.request(request).await.unwrap()
+    );
+    client.close().await;
+}

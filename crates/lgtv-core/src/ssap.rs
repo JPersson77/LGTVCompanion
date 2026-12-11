@@ -132,6 +132,10 @@ pub struct SsapClient {
     reader: JoinHandle<()>,
     next_id: u64,
     timeouts: Timeouts,
+    // Where the connection goes, for the pointer socket (`-button`).
+    host: String,
+    port: u16,
+    use_tls: bool,
 }
 
 impl SsapClient {
@@ -157,34 +161,7 @@ impl SsapClient {
         use_tls: bool,
         timeouts: Timeouts,
     ) -> Result<Self, SsapError> {
-        // `?` returns the error to our caller (like an early `return` on failure);
-        // `map_err` converts it into our error type first.
-        let tcp = timeout(timeouts.connect, TcpStream::connect((host, port)))
-            .await
-            .map_err(|_| SsapError::ConnectTimeout)?
-            .map_err(SsapError::Connect)?;
-        let stream: Box<dyn Io> = if use_tls {
-            let tls = timeout(timeouts.tls, tls::handshake(tcp, host))
-                .await
-                .map_err(|_| SsapError::TlsTimeout)?
-                .map_err(SsapError::Tls)?;
-            Box::new(tls)
-        } else {
-            Box::new(tcp)
-        };
-
-        // The Host header becomes "host:port", as in C++.
-        let scheme = if use_tls { "wss" } else { "ws" };
-        let mut request = format!("{scheme}://{host}:{port}/")
-            .into_client_request()
-            .map_err(SsapError::WebSocket)?;
-        let agent = HeaderValue::from_str(&user_agent()).expect("ASCII user agent");
-        request.headers_mut().insert(USER_AGENT, agent);
-        let (ws, _response) = timeout(timeouts.reply, client_async(request, stream))
-            .await
-            .map_err(|_| SsapError::ReplyTimeout)?
-            .map_err(SsapError::WebSocket)?;
-
+        let ws = open_websocket(host, port, use_tls, "/", timeouts).await?;
         let (sink, stream) = ws.split();
         let routes: Routes = Arc::default();
         // `tokio::spawn` starts the reader as a separate task (like starting a thread
@@ -196,6 +173,22 @@ impl SsapClient {
             reader,
             next_id: 0,
             timeouts,
+            host: host.to_string(),
+            port,
+            use_tls,
+        })
+    }
+
+    /// Open a second WebSocket to the same TV on `path` (the pointer input socket
+    /// for `-button`), with the same host, port and TLS setting.
+    ///
+    /// Port of: LGTV Companion Console/Console.cpp SendButtonRequest() (second stream:
+    /// connect to device.ip, SNI device.ip, Host header "ip:port", handshake on path)
+    pub async fn open_pointer_socket(&self, path: &str) -> Result<PointerSocket, SsapError> {
+        let ws = open_websocket(&self.host, self.port, self.use_tls, path, self.timeouts).await?;
+        Ok(PointerSocket {
+            ws,
+            timeouts: self.timeouts,
         })
     }
 
@@ -250,6 +243,65 @@ impl Drop for SsapClient {
     // A destructor: stop the reader task when the client goes away.
     fn drop(&mut self) {
         self.reader.abort();
+    }
+}
+
+/// TCP connect, optional TLS, WebSocket upgrade to `ws(s)://host:port<path>`.
+async fn open_websocket(
+    host: &str,
+    port: u16,
+    use_tls: bool,
+    path: &str,
+    timeouts: Timeouts,
+) -> Result<Ws, SsapError> {
+    // `?` returns the error to our caller (like an early `return` on failure);
+    // `map_err` converts it into our error type first.
+    let tcp = timeout(timeouts.connect, TcpStream::connect((host, port)))
+        .await
+        .map_err(|_| SsapError::ConnectTimeout)?
+        .map_err(SsapError::Connect)?;
+    let stream: Box<dyn Io> = if use_tls {
+        let tls = timeout(timeouts.tls, tls::handshake(tcp, host))
+            .await
+            .map_err(|_| SsapError::TlsTimeout)?
+            .map_err(SsapError::Tls)?;
+        Box::new(tls)
+    } else {
+        Box::new(tcp)
+    };
+
+    // The Host header becomes "host:port", as in C++.
+    let scheme = if use_tls { "wss" } else { "ws" };
+    let mut request = format!("{scheme}://{host}:{port}{path}")
+        .into_client_request()
+        .map_err(SsapError::WebSocket)?;
+    let agent = HeaderValue::from_str(&user_agent()).expect("ASCII user agent");
+    request.headers_mut().insert(USER_AGENT, agent);
+    let (ws, _response) = timeout(timeouts.reply, client_async(request, stream))
+        .await
+        .map_err(|_| SsapError::ReplyTimeout)?
+        .map_err(SsapError::WebSocket)?;
+    Ok(ws)
+}
+
+/// The TV's pointer input socket (a second WebSocket, used for `-button`). The TV
+/// sends nothing on it; we only write.
+pub struct PointerSocket {
+    ws: Ws,
+    timeouts: Timeouts,
+}
+
+impl PointerSocket {
+    pub async fn send_text(&mut self, text: String) -> Result<(), SsapError> {
+        self.ws
+            .send(Message::text(text))
+            .await
+            .map_err(SsapError::WebSocket)
+    }
+
+    /// Close normally; errors are ignored (C++ closes right after the write).
+    pub async fn close(mut self) {
+        let _ = timeout(self.timeouts.reply, self.ws.close(None)).await;
     }
 }
 

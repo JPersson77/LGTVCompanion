@@ -1,6 +1,7 @@
 //! lgtv-core: shared logic for LGTV Companion (protocol, config, Wake-on-LAN).
 //! No OS-specific code lives here.
 
+pub mod button;
 pub mod command;
 pub mod config;
 pub mod discovery;

@@ -1,0 +1,1 @@
+{"type":"response","id":"ID","payload":{"returnValue":true,"socketPath":"wss://192.168.1.2:3001/resources/0123456789abcdef0123456789abcdef01234567/netinput.pointer.sock"}}

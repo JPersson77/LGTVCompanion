@@ -6,6 +6,7 @@
 //! only pure virtual functions.
 
 use crate::{neighbour, restart};
+use lgtv_core::button::{self, ButtonResult};
 use lgtv_core::command::{Command, ParsedCommand};
 use lgtv_core::config::{Config, Device};
 use lgtv_core::discovery::{self, FoundTv};
@@ -52,76 +53,45 @@ impl<'a> DirectExecutor<'a> {
         // `Map` keeps its keys sorted, so the output order doesn't depend on the
         // order in which the devices finish.
         let mut response = Map::new();
-        match command {
-            Command::PowerOn
-            | Command::PowerOff
-            | Command::ScreenOff
-            | Command::Request { .. }
-            | Command::LunaSetSystemSetting { .. }
-            | Command::LunaSetSystemSettings { .. }
-            | Command::LunaSetDeviceInfo { .. }
-            | Command::Luna { .. }
-            | Command::Sequence(_) => {
-                // PORT-NOTE: C++ CLI handles the devices one after the other (and, for
-                // power-on, because `bTerminateThread` is never reset, only the first
-                // one gets magic packets). Like the service, all selected devices run
-                // at once (plan.md decisions 2026-12-09, M5, M6, M7).
-                let job = match command {
-                    Command::PowerOn => TvJob::PowerOn(power_on_timeout(self.config)),
-                    Command::PowerOff => TvJob::Off(OffAction::PowerOff),
-                    Command::ScreenOff => TvJob::Off(OffAction::ScreenOff),
-                    Command::Request { uri, payload } => {
-                        TvJob::Request(session::request_message(uri, payload.as_ref()))
-                    }
-                    // -set_curvature: its steps run on one connection (plan.md decision M7)
-                    Command::Sequence(steps) => TvJob::Luna(
-                        steps
-                            .iter()
-                            .map(|step| {
-                                session::luna_command_message(step)
-                                    .expect("sequence steps are luna commands")
-                            })
-                            .collect(),
-                    ),
-                    luna => TvJob::Luna(vec![
-                        session::luna_command_message(luna).expect("matched above"),
-                    ]),
-                };
-                // A JoinSet is a group of tasks running side by side on the runtime,
-                // like a list of std::future you wait on in completion order.
-                let mut tasks = JoinSet::new();
-                for device in devices {
-                    // Each task gets its own copy of the device: a spawned task may
-                    // outlive this function, so it can't borrow from `self`.
-                    let device = device.clone();
-                    let job = job.clone();
-                    tasks.spawn(async move {
-                        let result = match job {
-                            TvJob::PowerOn(timeout) => power_on(&device, timeout).await,
-                            TvJob::Off(action) => power_off(&device, action).await,
-                            TvJob::Request(message) => request(&device, &message).await,
-                            TvJob::Luna(messages) => luna(&device, &messages).await,
-                        };
-                        (device.id, result)
-                    });
-                }
-                while let Some(joined) = tasks.join_next().await {
-                    let (id, result) = joined.expect("device task panicked");
-                    response.insert(id, result);
-                }
+        if let Some(job) = tv_job(command, self.config) {
+            // PORT-NOTE: C++ CLI handles the devices one after the other (and, for
+            // power-on, because `bTerminateThread` is never reset, only the first
+            // one gets magic packets). Like the service, all selected devices run
+            // at once (plan.md decisions 2026-12-09, M5, M6, M7).
+            // A JoinSet is a group of tasks running side by side on the runtime,
+            // like a list of std::future you wait on in completion order.
+            let mut tasks = JoinSet::new();
+            for device in devices {
+                // Each task gets its own copy of the device: a spawned task may
+                // outlive this function, so it can't borrow from `self`.
+                let device = device.clone();
+                let job = job.clone();
+                tasks.spawn(async move {
+                    let result = match job {
+                        TvJob::PowerOn(timeout) => power_on(&device, timeout).await,
+                        TvJob::Off(action) => power_off(&device, action).await,
+                        TvJob::Request(message) => request(&device, &message).await,
+                        TvJob::Luna(messages) => luna(&device, &messages).await,
+                        TvJob::Button(name) => press(&device, &name).await,
+                    };
+                    (device.id, result)
+                });
             }
-            Command::Pair => {
-                // One device at a time, so two TVs never show prompts at once
-                // (plan.md decision 2026-12-11).
-                for device in devices {
-                    let result = pair(device, self.config_path).await;
-                    response.insert(device.id.clone(), result);
-                }
+            while let Some(joined) = tasks.join_next().await {
+                let (id, result) = joined.expect("device task panicked");
+                response.insert(id, result);
             }
-            _ => {
-                for device in devices {
-                    response.insert(device.id.clone(), execute_on(command, device));
-                }
+        } else if *command == Command::Pair {
+            // One device at a time, so two TVs never show prompts at once
+            // (plan.md decision 2026-12-11).
+            for device in devices {
+                let result = pair(device, self.config_path).await;
+                response.insert(device.id.clone(), result);
+            }
+        } else {
+            // Not a TV command (those are handled before devices are selected).
+            for device in devices {
+                response.insert(device.id.clone(), execute_on(command, device));
             }
         }
         Value::Object(response).to_string()
@@ -152,14 +122,6 @@ impl Executor for DirectExecutor<'_> {
                 let outcome =
                     setup::add_device(self.config_path, request, neighbour::mac_for).await;
                 add_device_result(outcome).to_string()
-            }
-            // -set_curvature: run every step, print only the last result (as in C++)
-            Command::Sequence(steps) => {
-                let mut last = String::new();
-                for step in steps {
-                    last = self.for_each_device(step, &parsed.devices).await;
-                }
-                last
             }
             command => self.for_each_device(command, &parsed.devices).await,
         }
@@ -279,7 +241,7 @@ fn power_on_result(outcome: PowerOnOutcome, timeout: Duration) -> Value {
 }
 
 /// What a device task does (each task gets its own copy).
-#[derive(Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum TvJob {
     /// `-poweron` / `-screenon`, with `PowerOnTimeOut`.
     PowerOn(Duration),
@@ -290,6 +252,34 @@ enum TvJob {
     /// Luna calls (settings, `-set_input_type`, …): the createAlert requests, run in
     /// order (several only for `-set_curvature`).
     Luna(Vec<Value>),
+    /// `-button` / `-button_nocheck`: the button name.
+    Button(String),
+}
+
+/// The job `command` is for each selected device; None for `-pair` and commands that
+/// don't talk to TVs.
+fn tv_job(command: &Command, config: &Config) -> Option<TvJob> {
+    let job = match command {
+        Command::PowerOn => TvJob::PowerOn(power_on_timeout(config)),
+        Command::PowerOff => TvJob::Off(OffAction::PowerOff),
+        Command::ScreenOff => TvJob::Off(OffAction::ScreenOff),
+        Command::Request { uri, payload } => {
+            TvJob::Request(session::request_message(uri, payload.as_ref()))
+        }
+        Command::Button(name) => TvJob::Button(name.clone()),
+        // -set_curvature: all steps on one connection, stopping at the first failure
+        // (plan.md decision M7). PORT-NOTE: C++ runs them as separate commands.
+        // (Collecting `Option`s into `Option<Vec<_>>` gives None if any step is None.)
+        Command::Sequence(steps) => TvJob::Luna(
+            steps
+                .iter()
+                .map(session::luna_command_message)
+                .collect::<Option<Vec<_>>>()?,
+        ),
+        // the luna commands; None for anything else
+        other => TvJob::Luna(vec![session::luna_command_message(other)?]),
+    };
+    Some(job)
 }
 
 /// `-poweroff` / `-screenoff` for one device.
@@ -349,6 +339,30 @@ fn luna_output(outcome: Outcome<LunaResult>) -> Value {
 
 /// Printed after a luna command (plan.md decision M7).
 const LUNA_SENT: &str = "Command sent. The TV does not report back for this type of command, so check the result on the TV.";
+
+/// `-button` / `-button_nocheck` for one device.
+async fn press(device: &Device, name: &str) -> Value {
+    if let Some(error) = missing_key_error(device) {
+        return error;
+    }
+    button_output(button::press(device, name).await, name)
+}
+
+/// What a button press prints.
+///
+/// Port of: Console.cpp SendButtonRequest() (output)
+fn button_output(outcome: Outcome<ButtonResult>, name: &str) -> Value {
+    match outcome {
+        Outcome::Done(ButtonResult::Pressed) => json!({ "button": name }),
+        Outcome::Done(ButtonResult::InvalidResourcePath) => {
+            json!({ "error": "Invalid resource path." })
+        }
+        Outcome::Done(ButtonResult::InvalidResponse) => {
+            json!({ "error": "Invalid response from device." })
+        }
+        other => failure_result(other),
+    }
+}
 
 /// The output when a TV job didn't get a reply (plan.md decisions M5, M6).
 fn failure_result<T>(outcome: Outcome<T>) -> Value {
@@ -439,7 +453,7 @@ fn execute_on(_command: &Command, device: &Device) -> Value {
     if let Some(error) = missing_key_error(device) {
         return error;
     }
-    // Talking to the TV comes in later milestones.
+    // Every TV command is handled by tv_job() or -pair; nothing should get here.
     json!({ "error": "Not implemented yet." })
 }
 
@@ -518,6 +532,45 @@ mod tests {
         assert_eq!(
             off_result(Outcome::Failed(lgtv_core::ssap::SsapError::ReplyTimeout)).to_string(),
             r#"{"error":"No response from the device."}"#
+        );
+    }
+
+    fn job(words: &[&str]) -> Option<TvJob> {
+        let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        let parsed = lgtv_core::command::parse_command(&words).unwrap();
+        tv_job(&parsed.command, &Config::default())
+    }
+
+    #[test]
+    fn jobs_per_command() {
+        assert_eq!(
+            job(&["-button", "home"]),
+            Some(TvJob::Button("HOME".into()))
+        );
+        assert_eq!(
+            job(&["-button_nocheck", "anything"]),
+            Some(TvJob::Button("anything".into()))
+        );
+        assert_eq!(job(&["-screenoff"]), Some(TvJob::Off(OffAction::ScreenOff)));
+        assert!(matches!(job(&["-backlight", "50"]), Some(TvJob::Luna(m)) if m.len() == 1));
+        // -set_curvature: one job, all four steps on one connection (plan.md M7)
+        assert!(matches!(job(&["-set_curvature", "40"]), Some(TvJob::Luna(m)) if m.len() == 4));
+        assert!(matches!(job(&["-set_curvature", "flat"]), Some(TvJob::Luna(m)) if m.len() == 1));
+        assert_eq!(job(&["-pair"]), None);
+        assert_eq!(job(&["-help"]), None);
+    }
+
+    #[test]
+    fn button_results() {
+        let output = |result| button_output(Outcome::Done(result), "HOME").to_string();
+        assert_eq!(output(ButtonResult::Pressed), r#"{"button":"HOME"}"#);
+        assert_eq!(
+            output(ButtonResult::InvalidResourcePath),
+            r#"{"error":"Invalid resource path."}"#
+        );
+        assert_eq!(
+            output(ButtonResult::InvalidResponse),
+            r#"{"error":"Invalid response from device."}"#
         );
     }
 

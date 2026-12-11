@@ -62,3 +62,9 @@ note the real ID is `com.webos.service.apiadapter.pub-<n>`, while C++ closes
 `com.webos.service.apiadapter-<n>`), `luna_alert_closed.json` (unchanged). The TV
 answers `closeAlert` with `returnValue: true` even for an alert that no longer
 exists. `luna_close_refused.json` is hand-written (an error reply).
+
+## M8 (buttons)
+
+Captured from a real TV (2026-12-12, `capture_pointer_socket`, OLED CX):
+`pointer_socket.json` (IP and resource hash replaced by dummies). The TV sends nothing
+on the pointer socket itself.

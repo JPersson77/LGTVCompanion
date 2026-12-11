@@ -8,13 +8,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const CONFIG: &str = r#"{
     "Device1": {
         "Name": "[LG] webOS TV OLED42C2", "IP": "192.168.1.10",
-        "MAC": ["a8:23:fe:01:02:03"], "SessionKey": "abc"
+        "MAC": ["a8:23:fe:01:02:03"], "SessionKey": ""
     },
     "Device2": { "Name": "Bedroom", "IP": "192.168.1.11", "SessionKey": "" },
     "LGTV Companion": { "Version": 3 }
 }"#;
 
-const NOT_IMPLEMENTED: &str = r#"{"error":"Not implemented yet."}"#;
+// No device has a pairing key, so every TV command fails at once without network
+// (plan.md decision M8); the output still shows which devices were selected.
 const NO_KEY: &str =
     r#"{"error":"No pairing key. Check the device configuration in LGTV Companion UI"}"#;
 
@@ -78,11 +79,11 @@ fn config_errors() {
 fn device_selection() {
     assert_eq!(
         cli(&["-button", "INFO"]),
-        format!("{{\"Device1\":{NOT_IMPLEMENTED},\"Device2\":{NO_KEY}}}\n")
+        format!("{{\"Device1\":{NO_KEY},\"Device2\":{NO_KEY}}}\n")
     );
     assert_eq!(
         cli(&["-button", "INFO", "oled42c2"]),
-        format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
+        format!("{{\"Device1\":{NO_KEY}}}\n")
     );
     assert_eq!(
         cli(&["-button", "INFO", "DEVICE2"]),
@@ -123,7 +124,7 @@ fn several_commands_one_line_each() {
         format!(
             "{{\"command\":\"foo\",\"error\":\"Invalid command.\"}}\n\
              {{\"command\":\"volume\",\"error\":\"Missing argument.\"}}\n\
-             {{\"Device1\":{NOT_IMPLEMENTED}}}\n"
+             {{\"Device1\":{NO_KEY}}}\n"
         )
     );
 }
@@ -132,12 +133,12 @@ fn several_commands_one_line_each() {
 fn friendly_output() {
     assert_eq!(
         cli(&["-of", "-button", "INFO", "Device1"]),
-        "{\n    \"Device1\": {\n        \"error\": \"Not implemented yet.\"\n    }\n}\n"
+        "{\n    \"Device1\": {\n        \"error\": \"No pairing key. Check the device configuration in LGTV Companion UI\"\n    }\n}\n"
     );
     // -od switches back
     assert_eq!(
         cli(&["-of", "-od", "-button", "INFO", "Device1"]),
-        format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
+        format!("{{\"Device1\":{NO_KEY}}}\n")
     );
 }
 
@@ -145,7 +146,7 @@ fn friendly_output() {
 fn key_output() {
     assert_eq!(
         cli(&["-ok", "error", "-button", "INFO"]),
-        "\"Not implemented yet.\"\n\"No pairing key. Check the device configuration in LGTV Companion UI\"\n"
+        "\"No pairing key. Check the device configuration in LGTV Companion UI\"\n\"No pairing key. Check the device configuration in LGTV Companion UI\"\n"
     );
 }
 
