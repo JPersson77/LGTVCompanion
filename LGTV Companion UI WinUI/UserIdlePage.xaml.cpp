@@ -81,10 +81,10 @@ namespace winrt::LGTVCompanionUI::implementation
 		DelayBox().Value(std::clamp(prefs.user_idle_mode_delay_, 1, 240));
 		MuteSwitch().IsOn(prefs.user_idle_mode_mute_speakers_);
 		FallbackSwitch().IsOn(prefs.user_idle_mode_ignore_system_wide_fallback_);
-		FullscreenCheck().IsChecked(prefs.user_idle_mode_disable_while_fullscreen_);
-		VideoCheck().IsChecked(prefs.user_idle_mode_disable_while_video_wake_lock_);
-		VideoForegroundCheck().IsChecked(prefs.user_idle_mode_disable_while_video_wake_lock_foreground_);
-		VideoFullscreenCheck().IsChecked(prefs.user_idle_mode_disable_while_video_wake_lock_fullscreen_);
+		FullscreenSwitch().IsOn(prefs.user_idle_mode_disable_while_fullscreen_);
+		VideoSwitch().IsOn(prefs.user_idle_mode_disable_while_video_wake_lock_);
+		VideoForegroundSwitch().IsOn(prefs.user_idle_mode_disable_while_video_wake_lock_foreground_);
+		VideoFullscreenSwitch().IsOn(prefs.user_idle_mode_disable_while_video_wake_lock_fullscreen_);
 		ProcessSwitch().IsOn(prefs.user_idle_mode_process_control_);
 		KeysSwitch().IsOn(prefs.user_idle_mode_ignored_keys_);
 		BuildProcessList();
@@ -95,9 +95,18 @@ namespace winrt::LGTVCompanionUI::implementation
 
 	void UserIdlePage::UpdateEnabledControls()
 	{
-		bool video = isChecked(VideoCheck());
-		VideoForegroundCheck().IsEnabled(video);
-		VideoFullscreenCheck().IsEnabled(video);
+		bool video = VideoSwitch().IsOn();
+		VideoForegroundSwitch().IsEnabled(video);
+		VideoFullscreenSwitch().IsEnabled(video);
+		// the collapsed cards say what is turned on
+		std::wstring exceptions;
+		if (FullscreenSwitch().IsOn())
+			exceptions = L"Fullscreen applications";
+		if (video)
+			exceptions += exceptions.empty() ? L"Browser videos" : L", browser videos";
+		ExceptionsSummary().Text(exceptions.empty() ? hstring(L"Off") : hstring(exceptions));
+		size_t programs = AppState::Get().prefs.user_idle_mode_process_control_list_.size();
+		ProcessSummary().Text(hstring(programs == 1 ? std::wstring(L"1 program") : std::to_wstring(programs) + L" programs"));
 		AddProgramButton().IsEnabled(ProcessSwitch().IsOn());
 		ProcessList().Opacity(ProcessSwitch().IsOn() ? 1.0 : 0.5);
 		AddKeyButton().IsEnabled(KeysSwitch().IsOn());
@@ -118,10 +127,10 @@ namespace winrt::LGTVCompanionUI::implementation
 			helpers::Set(prefs.user_idle_mode_delay_, std::clamp((int)delay, 1, 240), changed);
 		helpers::Set(prefs.user_idle_mode_mute_speakers_, MuteSwitch().IsOn(), changed);
 		helpers::Set(prefs.user_idle_mode_ignore_system_wide_fallback_, FallbackSwitch().IsOn(), changed);
-		helpers::Set(prefs.user_idle_mode_disable_while_fullscreen_, isChecked(FullscreenCheck()), changed);
-		helpers::Set(prefs.user_idle_mode_disable_while_video_wake_lock_, isChecked(VideoCheck()), changed);
-		helpers::Set(prefs.user_idle_mode_disable_while_video_wake_lock_foreground_, isChecked(VideoForegroundCheck()), changed);
-		helpers::Set(prefs.user_idle_mode_disable_while_video_wake_lock_fullscreen_, isChecked(VideoFullscreenCheck()), changed);
+		helpers::Set(prefs.user_idle_mode_disable_while_fullscreen_, FullscreenSwitch().IsOn(), changed);
+		helpers::Set(prefs.user_idle_mode_disable_while_video_wake_lock_, VideoSwitch().IsOn(), changed);
+		helpers::Set(prefs.user_idle_mode_disable_while_video_wake_lock_foreground_, VideoForegroundSwitch().IsOn(), changed);
+		helpers::Set(prefs.user_idle_mode_disable_while_video_wake_lock_fullscreen_, VideoFullscreenSwitch().IsOn(), changed);
 		helpers::Set(prefs.user_idle_mode_process_control_, ProcessSwitch().IsOn(), changed);
 		helpers::Set(prefs.user_idle_mode_ignored_keys_, KeysSwitch().IsOn(), changed);
 		if (changed)
@@ -152,6 +161,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		auto const& list = AppState::Get().prefs.user_idle_mode_process_control_list_;
 		weak_ref<UserIdlePage> weak = get_weak();
 		ProcessList().Children().Clear();
+		ProcessSummary().Text(hstring(list.size() == 1 ? std::wstring(L"1 program") : std::to_wstring(list.size()) + L" programs"));
 		for (int i = 0; i < (int)list.size(); i++)
 		{
 			Border divider;

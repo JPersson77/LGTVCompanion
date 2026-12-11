@@ -62,10 +62,22 @@
                     <TextBlock Text="Wake-on-LAN" Style="{StaticResource SectionHeaderTextStyle}" />
                     <Button Style="{StaticResource InfoButtonStyle}" Tag="network" Click="OnHelpClick" AutomationProperties.Name="More about Wake-on-LAN" ToolTipService.ToolTip="More about Wake-on-LAN" />
                 </StackPanel>
-                <Border Style="{StaticResource CardStyle}">
+                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Wake-on-LAN">
+                    <Expander.Header>
+                        <Grid Style="{StaticResource ExpanderHeaderStyle}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Send Wake-on-LAN packets to" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="WakeSummary" Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                        </Grid>
+                    </Expander.Header>
                     <StackPanel>
-                        <StackPanel Padding="16,12,16,12">
-                            <RadioButtons x:Name="WakeMethod" Header="Send Wake-on-LAN packets to" SelectionChanged="OnSelectionChanged">
+                        <StackPanel Padding="36,12,16,12">
+                            <RadioButtons x:Name="WakeMethod" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Send Wake-on-LAN packets to">
                                 <RadioButton Content="Automatic (recommended)" />
                                 <RadioButton Content="Network broadcast address 255.255.255.255" />
                                 <RadioButton Content="Device IP address" />
@@ -73,7 +85,7 @@
                             </RadioButtons>
                         </StackPanel>
                         <Border Style="{StaticResource RowDividerStyle}" />
-                        <Grid Style="{StaticResource RowStyle}">
+                        <Grid Style="{StaticResource SubRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="320" />
@@ -82,66 +94,65 @@
                                 <TextBlock Text="Subnet mask" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock Text="Used with the last option. Otherwise it is detected automatically." Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <TextBox x:Name="SubnetBox" Grid.Column="1" VerticalAlignment="Center" TextChanged="OnTextChanged" />
+                            <TextBox x:Name="SubnetBox" Grid.Column="1" VerticalAlignment="Center" TextChanged="OnTextChanged" AutomationProperties.Name="Subnet mask" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
-                        <Grid Style="{StaticResource RowStyle}">
+                        <Grid Style="{StaticResource SubRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="320" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Network adapter for Wake-on-LAN" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <ComboBox x:Name="AdapterCombo" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged" />
+                            <ComboBox x:Name="AdapterCombo" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Network adapter for Wake-on-LAN" />
                         </Grid>
                     </StackPanel>
-                </Border>
+                </Expander>
 
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
                     <TextBlock Text="Connection" Style="{StaticResource SectionHeaderTextStyle}" />
                     <Button Style="{StaticResource InfoButtonStyle}" Tag="connection" Click="OnHelpClick" AutomationProperties.Name="More about Connection" ToolTipService.ToolTip="More about Connection" />
                 </StackPanel>
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <Grid Style="{StaticResource RowStyle}">
+                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Connection">
+                    <Expander.Header>
+                        <Grid Style="{StaticResource ExpanderHeaderStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="320" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Persistence" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock Text="Keep the connection to the TV open for faster commands" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <ComboBox x:Name="PersistenceCombo" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged">
+                            <ComboBox x:Name="PersistenceCombo" Grid.Column="1" MinWidth="220" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Persistence">
                                 <ComboBoxItem Content="Off" />
                                 <ComboBoxItem Content="Persistent" />
                                 <ComboBoxItem Content="Persistent + Keep Alive" />
                             </ComboBox>
                         </Grid>
-                        <Border Style="{StaticResource RowDividerStyle}" />
-                        <Grid Style="{StaticResource RowStyle}">
+                    </Expander.Header>
+                    <Grid Style="{StaticResource SubRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="320" />
                             </Grid.ColumnDefinitions>
-                            <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Firmware" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Legacy is for devices with firmware from 2022 or older" Style="{StaticResource RowDescriptionStyle}" />
-                            </StackPanel>
-                            <ComboBox x:Name="FirmwareCombo" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged">
-                                <ComboBoxItem Content="Default" />
-                                <ComboBoxItem Content="Legacy" />
-                            </ComboBox>
-                        </Grid>
-                    </StackPanel>
-                </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Firmware" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="Legacy is for devices with firmware from 2022 or older" Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                        <ComboBox x:Name="FirmwareCombo" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Firmware">
+                            <ComboBoxItem Content="Default" />
+                            <ComboBoxItem Content="Legacy" />
+                        </ComboBox>
+                    </Grid>
+                </Expander>
 
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
                     <TextBlock Text="Source input" Style="{StaticResource SectionHeaderTextStyle}" />
                     <Button Style="{StaticResource InfoButtonStyle}" Tag="source" Click="OnHelpClick" AutomationProperties.Name="More about Source input" ToolTipService.ToolTip="More about Source input" />
                 </StackPanel>
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <Grid Style="{StaticResource RowStyle}">
+                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Source input">
+                    <Expander.Header>
+                        <Grid Style="{StaticResource ExpanderHeaderStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -150,15 +161,16 @@
                                 <TextBlock Text="HDMI input for PC" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock Text="The HDMI input of the TV that this PC is connected to" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <ComboBox x:Name="HdmiCombo" Grid.Column="1" MinWidth="140" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged">
+                            <ComboBox x:Name="HdmiCombo" Grid.Column="1" MinWidth="140" VerticalAlignment="Center" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="HDMI input for PC">
                                 <ComboBoxItem Content="HDMI 1" />
                                 <ComboBoxItem Content="HDMI 2" />
                                 <ComboBoxItem Content="HDMI 3" />
                                 <ComboBoxItem Content="HDMI 4" />
                             </ComboBox>
                         </Grid>
-                        <Border Style="{StaticResource RowDividerStyle}" />
-                        <Grid Style="{StaticResource RowStyle}">
+                    </Expander.Header>
+                    <StackPanel>
+                        <Grid Style="{StaticResource SubRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
@@ -167,16 +179,7 @@
                                 <TextBlock Text="Don't power off when the TV is used for other things" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock Text="e.g. Netflix or cable TV on another input" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="CheckInputSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
-                        </Grid>
-                        <Border Style="{StaticResource RowDividerStyle}" />
-                        <Grid Style="{StaticResource RowStyle}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Switch to the PC's HDMI input when powering on" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="SetInputSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
+                            <ToggleSwitch x:Name="CheckInputSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Don't power off when the TV is used for other things" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}">
@@ -184,11 +187,20 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
+                            <TextBlock Text="Switch to the PC's HDMI input when powering on" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="SetInputSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Switch to the PC's HDMI input when powering on" />
+                        </Grid>
+                        <Border Style="{StaticResource RowDividerStyle}" />
+                        <Grid Style="{StaticResource SubRowStyle}" Padding="56,12,16,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <TextBlock Text="Delay before switching (seconds)" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <NumberBox x:Name="DelayBox" Grid.Column="1" MinWidth="140" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" />
+                            <NumberBox x:Name="DelayBox" Grid.Column="1" MinWidth="140" Minimum="0" Maximum="30" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" AutomationProperties.Name="Delay before switching (seconds)" />
                         </Grid>
                     </StackPanel>
-                </Border>
+                </Expander>
 
                 <Grid Margin="0,8,0,0">
                     <Button HorizontalAlignment="Right" Margin="0,8,0,0" Click="OnRemoveClick">

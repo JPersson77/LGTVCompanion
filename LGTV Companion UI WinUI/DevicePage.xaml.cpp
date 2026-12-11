@@ -86,6 +86,11 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		SubnetBox().IsEnabled(WakeMethod().SelectedIndex() == 3);
 		DelayBox().IsEnabled(SetInputSwitch().IsOn());
+		// the collapsed Wake-on-LAN card shows the chosen method
+		int method = WakeMethod().SelectedIndex();
+		auto items = WakeMethod().Items();
+		if (method >= 0 && method < (int)items.Size())
+			WakeSummary().Text(unbox_value_or<hstring>(items.GetAt(method).as<RadioButton>().Content(), L""));
 	}
 
 	void DevicePage::Commit()
