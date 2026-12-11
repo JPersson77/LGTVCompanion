@@ -5,10 +5,13 @@
 //! (CLAUDE.md improvement 3). A Rust trait is like a C++ abstract base class with
 //! only pure virtual functions.
 
+use crate::{neighbour, restart};
 use lgtv_core::command::{Command, ParsedCommand};
 use lgtv_core::config::{Config, Device};
+use lgtv_core::discovery::{self, FoundTv};
 use lgtv_core::pairing::{self, PairReport};
 use lgtv_core::power::{self, PowerOnOutcome};
+use lgtv_core::setup::{self, AddError, AddOutcome, AddRequest};
 use lgtv_core::ssap::Timeouts;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -93,6 +96,28 @@ impl<'a> DirectExecutor<'a> {
 impl Executor for DirectExecutor<'_> {
     async fn execute(&mut self, parsed: &ParsedCommand) -> String {
         match &parsed.command {
+            // Not about configured devices: runs once, whatever the selectors
+            Command::Scan => {
+                let found = discovery::scan(discovery::LISTEN_TIME).await;
+                let macs = current_macs(&found).await;
+                scan_result(&found, &macs, self.config).to_string()
+            }
+            // Blocks while the service stops (up to 30 s), so it runs on tokio's
+            // thread pool for blocking work.
+            Command::Restart => tokio::task::spawn_blocking(restart::restart)
+                .await
+                .expect("restart task panicked")
+                .to_string(),
+            Command::AddDevice { ip, mac, name } => {
+                let request = AddRequest {
+                    ip: *ip,
+                    mac: mac.clone(),
+                    name: name.clone(),
+                };
+                let outcome =
+                    setup::add_device(self.config_path, request, neighbour::mac_for).await;
+                add_device_result(outcome).to_string()
+            }
             // -set_curvature: run every step, print only the last result (as in C++)
             Command::Sequence(steps) => {
                 let mut last = String::new();
@@ -109,6 +134,78 @@ impl Executor for DirectExecutor<'_> {
 /// `PowerOnTimeOut` (already clamped to 5-100 by the config reader) as a duration.
 fn power_on_timeout(config: &Config) -> Duration {
     Duration::from_secs(u64::try_from(config.power_on_timeout).unwrap_or(0))
+}
+
+/// The MAC each TV uses now, from the neighbour table (same order as `found`). The
+/// lookups block (Windows may send an ARP request), so they run on tokio's blocking
+/// threads, all at once.
+async fn current_macs(found: &[FoundTv]) -> Vec<Option<String>> {
+    // `spawn_blocking` runs a plain (non-async) function on a separate thread pool,
+    // like std::async(std::launch::async, …); awaiting its handle gets the result.
+    let lookups: Vec<_> = found
+        .iter()
+        .map(|tv| {
+            let ip = tv.ip;
+            tokio::task::spawn_blocking(move || neighbour::mac_for(ip))
+        })
+        .collect();
+    let mut macs = Vec::new();
+    for lookup in lookups {
+        macs.push(lookup.await.unwrap_or(None));
+    }
+    macs
+}
+
+/// The `-scan` output: `{"devices":[{"ip","name","model","udn","mac","device"}]}`.
+/// `mac` (WinUI format) is left out when unknown, `device` (the ID of the configured
+/// device with that IP) when there is none (plan.md decisions 2026-12-11).
+fn scan_result(found: &[FoundTv], macs: &[Option<String>], config: &Config) -> Value {
+    let devices: Vec<Value> = found
+        .iter()
+        .zip(macs)
+        .map(|(tv, mac)| {
+            let ip = tv.ip.to_string();
+            let mut entry = json!({
+                "ip": ip,
+                "name": tv.name,
+                "model": tv.model,
+                "udn": tv.udn,
+            });
+            if let Some(mac) = mac {
+                entry["mac"] = Value::String(mac.clone());
+            }
+            if let Some(device) = config.devices.iter().find(|d| d.ip.trim() == ip) {
+                entry["device"] = Value::String(device.id.clone());
+            }
+            entry
+        })
+        .collect();
+    json!({ "devices": devices })
+}
+
+/// Shown after every config write until the IPC stage (plan.md decision 2026-12-11).
+const RESTART_WARNING: &str = "Run lgtvcli -restart to apply the change.";
+
+/// The `-add_device` output (plan.md decisions 2026-12-11), keyed by device ID like the
+/// results of other commands; errors are top-level.
+fn add_device_result(outcome: Result<AddOutcome, AddError>) -> Value {
+    match outcome {
+        Ok(AddOutcome::Added(id)) => json!({ id.clone(): {
+            "info": format!("Device added. Pair it with: lgtvcli -pair {id}"),
+            "warning": RESTART_WARNING,
+        }}),
+        Ok(AddOutcome::IpUpdated(id)) => json!({ id: {
+            "info": "Device already configured; IP address updated.",
+            "warning": RESTART_WARNING,
+        }}),
+        Ok(AddOutcome::AlreadyConfigured(id)) => {
+            json!({ id: { "info": "Device already configured." } })
+        }
+        Ok(AddOutcome::IpInUse(id)) => {
+            json!({ "error": format!("The IP address is already used by {id}.") })
+        }
+        Err(error) => json!({ "error": error.to_string() }),
+    }
 }
 
 /// Port of: Console.cpp SendRequest() / SendButtonRequest() / PowerOnDevice()
@@ -148,15 +245,25 @@ async fn pair(device: &Device, config_path: &Path) -> Value {
     let timeouts = Timeouts::default();
     match pairing::pair_device(device, config_path, timeouts).await {
         Ok(PairReport::Paired {
-            wake_on_lan_enabled: true,
-        }) => json!({ "info": "Paired. Wake-on-LAN enabled on the TV." }),
-        Ok(PairReport::Paired {
-            wake_on_lan_enabled: false,
-        }) => json!({
-            "info": "Paired.",
-            "warning": "Could not enable Wake-on-LAN on the TV."
-        }),
-        Ok(PairReport::AlreadyPaired) => json!({ "info": "Already paired." }),
+            wake_on_lan_enabled,
+            macs_added,
+        }) => {
+            let mut result = if wake_on_lan_enabled {
+                json!({ "info": "Paired. Wake-on-LAN enabled on the TV." })
+            } else {
+                json!({
+                    "info": "Paired.",
+                    "warning": "Could not enable Wake-on-LAN on the TV."
+                })
+            };
+            note_macs_added(&mut result, macs_added);
+            result
+        }
+        Ok(PairReport::AlreadyPaired { macs_added }) => {
+            let mut result = json!({ "info": "Already paired." });
+            note_macs_added(&mut result, macs_added);
+            result
+        }
         Ok(PairReport::Rejected(detail)) => {
             let mut result = json!({ "error": "Pairing was rejected on the TV." });
             // The TV's own error text, when it sent one (decision 2026-12-11).
@@ -175,10 +282,109 @@ async fn pair(device: &Device, config_path: &Path) -> Value {
     }
 }
 
+/// Report MACs that `-pair` added to the config: a `macAdded` list plus the restart
+/// warning, joined with any warning already there (plan.md decision 2026-12-11).
+fn note_macs_added(result: &mut Value, macs_added: Vec<String>) {
+    if macs_added.is_empty() {
+        return;
+    }
+    result["macAdded"] = json!(macs_added);
+    let warning = match result["warning"].as_str() {
+        Some(existing) => format!("{existing} {RESTART_WARNING}"),
+        None => RESTART_WARNING.to_string(),
+    };
+    result["warning"] = Value::String(warning);
+}
+
 fn execute_on(_command: &Command, device: &Device) -> Value {
     if let Some(error) = missing_key_error(device) {
         return error;
     }
     // Talking to the TV comes in later milestones.
     json!({ "error": "Not implemented yet." })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    fn tv(last: u8, name: &str) -> FoundTv {
+        FoundTv {
+            ip: Ipv4Addr::new(192, 168, 1, last),
+            name: name.into(),
+            model: "OLED65CX6LA".into(),
+            udn: format!("uuid:{last}"),
+        }
+    }
+
+    #[test]
+    fn scan_result_marks_configured_tvs() {
+        let config = Config::from_value(json!({
+            "Device1": {"IP": "192.168.1.56", "Name": "Living room"},
+            "LGTV Companion": {"Version": 3}
+        }))
+        .unwrap();
+        let found = [tv(56, "OLED65CX6LA"), tv(57, "")];
+        let macs = [Some("A8:23:FE:01:02:03".to_string()), None];
+        assert_eq!(
+            scan_result(&found, &macs, &config).to_string(),
+            r#"{"devices":[{"device":"Device1","ip":"192.168.1.56","mac":"A8:23:FE:01:02:03","model":"OLED65CX6LA","name":"OLED65CX6LA","udn":"uuid:56"},{"ip":"192.168.1.57","model":"OLED65CX6LA","name":"","udn":"uuid:57"}]}"#
+        );
+    }
+
+    #[test]
+    fn add_device_results() {
+        let text = |outcome| add_device_result(outcome).to_string();
+        assert_eq!(
+            text(Ok(AddOutcome::Added("Device2".into()))),
+            r#"{"Device2":{"info":"Device added. Pair it with: lgtvcli -pair Device2","warning":"Run lgtvcli -restart to apply the change."}}"#
+        );
+        assert_eq!(
+            text(Ok(AddOutcome::IpUpdated("Device1".into()))),
+            r#"{"Device1":{"info":"Device already configured; IP address updated.","warning":"Run lgtvcli -restart to apply the change."}}"#
+        );
+        assert_eq!(
+            text(Ok(AddOutcome::AlreadyConfigured("Device1".into()))),
+            r#"{"Device1":{"info":"Device already configured."}}"#
+        );
+        assert_eq!(
+            text(Ok(AddOutcome::IpInUse("Device3".into()))),
+            r#"{"error":"The IP address is already used by Device3."}"#
+        );
+        assert_eq!(
+            text(Err(AddError::MacNotFound(Ipv4Addr::new(192, 168, 1, 56)))),
+            r#"{"error":"Could not find the MAC address of 192.168.1.56. Turn the TV on, or give the MAC: -add_device <ip> <mac> [name]"}"#
+        );
+    }
+
+    #[test]
+    fn pair_reports_added_macs() {
+        let mut result = json!({ "info": "Already paired." });
+        note_macs_added(&mut result, vec![]);
+        assert_eq!(result.to_string(), r#"{"info":"Already paired."}"#);
+
+        note_macs_added(&mut result, vec!["AA:BB:CC:DD:EE:02".into()]);
+        assert_eq!(
+            result.to_string(),
+            r#"{"info":"Already paired.","macAdded":["AA:BB:CC:DD:EE:02"],"warning":"Run lgtvcli -restart to apply the change."}"#
+        );
+
+        let mut result =
+            json!({ "info": "Paired.", "warning": "Could not enable Wake-on-LAN on the TV." });
+        note_macs_added(&mut result, vec!["AA:BB:CC:DD:EE:02".into()]);
+        assert_eq!(
+            result["warning"],
+            "Could not enable Wake-on-LAN on the TV. Run lgtvcli -restart to apply the change."
+        );
+    }
+
+    #[test]
+    fn scan_result_empty() {
+        let config = Config::default();
+        assert_eq!(
+            scan_result(&[], &[], &config).to_string(),
+            r#"{"devices":[]}"#
+        );
+    }
 }

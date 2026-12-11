@@ -3,9 +3,12 @@
 use crate::APP_VERSION;
 use crate::lg_api::raw_string_literal;
 
-const HELP_H: &str = include_str!("../../../Common/help_commands.h");
+// A copy of Common/help_commands.h with the Rust-only commands added (plan.md decision
+// 2026-12-11, Q9). Re-sync by hand when master changes the C++ file.
+const HELP_H: &str = include_str!("help_commands.h");
 
-/// The `-help` text, embedded unchanged from `Common/help_commands.h`.
+/// The `-help` text: the C++ help (`Common/help_commands.h`) plus the Rust-only
+/// setup commands.
 ///
 /// Port of: LGTV Companion Console/Console.cpp helpText()
 pub fn help_text() -> String {
@@ -27,6 +30,19 @@ pub fn usage_text(program: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_lists_setup_commands() {
+        let help = help_text();
+        assert!(help.contains("\n## Device setup (lgtvcli only) ##\n-setup "));
+        assert!(help.contains("\n-scan "));
+        assert!(help.contains("\n-pair "));
+        assert!(help.contains("\n-add_device [ip] [mac] [name] "));
+        assert!(help.contains("\n-restart "));
+        // The C++ text is still all there
+        assert!(help.contains("\n-powerOn "));
+        assert!(help.trim_end().ends_with("\"options\" category"));
+    }
 
     #[test]
     fn help_text_has_version_and_no_crlf() {

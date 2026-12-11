@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0" xmlns:dlna="urn:schemas-dlna-org:device-1-0">
+  <specVersion>
+    <major>1</major>
+    <minor>0</minor>
+  </specVersion>
+  <device>
+    <deviceType>urn:schemas-upnp-org:device:Basic:1</deviceType>
+    <friendlyName>[LG] webOS TV OLED65CX6LA</friendlyName>
+    <manufacturer>LG Electronics</manufacturer>
+    <manufacturerURL>http://www.lge.com</manufacturerURL>
+    <modelDescription></modelDescription>
+    <modelName>LG Smart TV</modelName>
+    <modelURL>http://www.lge.com</modelURL>
+    <modelNumber>OLED65CX6LA</modelNumber>
+    <serialNumber></serialNumber>
+    <UDN>uuid:00000000-1111-2222-3333-444444444444</UDN>
+    <alwaysOn>not support</alwaysOn>
+    <bluetoothMac>aa:bb:cc:dd:ee:04</bluetoothMac>
+    <serviceList>
+      <service>
+        <serviceType>urn:lge-com:service:webos-second-screen:1</serviceType>
+        <serviceId>urn:lge-com:serviceId:webos-second-screen-3000-3001</serviceId>
+        <SCPDURL>/WebOS_SecondScreen/00000000-1111-2222-3333-444444444444/scpd.xml</SCPDURL>
+        <controlURL>/WebOS_SecondScreen/00000000-1111-2222-3333-444444444444/control.xml</controlURL>
+        <eventSubURL>/WebOS_SecondScreen/00000000-1111-2222-3333-444444444444/event.xml</eventSubURL>
+      </service>
+    </serviceList>
+  </device>
+</root>

@@ -137,8 +137,13 @@ pub struct SsapClient {
 impl SsapClient {
     /// Connect to `device`: port 3001 with TLS, or 3000 without (`NewSockConnect`).
     pub async fn connect_device(device: &Device, timeouts: Timeouts) -> Result<Self, SsapError> {
-        let port = if device.ssl { PORT_SSL } else { PORT };
-        Self::connect(&device.ip, port, device.ssl, timeouts).await
+        Self::connect_tv(&device.ip, device.ssl, timeouts).await
+    }
+
+    /// Connect to the TV at `host`: port 3001 with TLS if `ssl`, else 3000.
+    pub async fn connect_tv(host: &str, ssl: bool, timeouts: Timeouts) -> Result<Self, SsapError> {
+        let port = if ssl { PORT_SSL } else { PORT };
+        Self::connect(host, port, ssl, timeouts).await
     }
 
     /// TCP connect, optional TLS, WebSocket upgrade to `ws(s)://host:port/`. The TV

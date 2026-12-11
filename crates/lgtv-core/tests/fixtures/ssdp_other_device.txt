@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+HOST: 239.255.255.250:1900
+EXT:
+CACHE-CONTROL: max-age=100
+LOCATION: http://192.168.1.74:80/description.xml
+SERVER: Hue/1.0 UPnP/1.0 IpBridge/1.78.0
+hue-bridgeid: 0000000000000000
+ST: upnp:rootdevice
+USN: uuid:55555555-6666-7777-8888-999999999999::upnp:rootdevice
+

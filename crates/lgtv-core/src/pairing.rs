@@ -1,11 +1,12 @@
 //! Registering with a TV (the SSAP handshake) and pairing (`-pair`).
 
-use crate::config::{Device, save_session_key};
+use crate::config::{Device, add_macs, save_session_key};
 use crate::lg_api::{
     JSON_LUNA_CLOSE_ALERT, JSON_LUNA_SET_WOL, LG_HANDSHAKE_NOTPAIRED_V3, LG_HANDSHAKE_PAIRED_V3,
 };
+use crate::setup::normalize_mac;
 use crate::ssap::{SsapClient, SsapError, Timeouts, receive};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fmt;
 use std::path::Path;
 
@@ -52,6 +53,19 @@ pub async fn register(
     client: &mut SsapClient,
     stored_key: &str,
 ) -> Result<Registration, SsapError> {
+    register_with_notice(client, stored_key, || {}).await
+}
+
+/// [`register`], calling `on_prompt` once when the TV shows the pairing prompt (so
+/// `-setup` can tell the user to look at the TV). `impl FnOnce()` accepts any
+/// closure that may be called once, like a templated callback parameter in C++.
+pub async fn register_with_notice(
+    client: &mut SsapClient,
+    stored_key: &str,
+    on_prompt: impl FnOnce(),
+) -> Result<Registration, SsapError> {
+    // In an Option so it can be taken out and called exactly once.
+    let mut on_prompt = Some(on_prompt);
     let timeouts = client.timeouts();
     let mut replies = client.route(REGISTER_ID);
     client.send_text(handshake(stored_key)).await?;
@@ -89,7 +103,12 @@ pub async fn register(
             // The TV is showing the prompt ({"type":"response",
             // "payload":{"pairingType":"PROMPT"}}), with or without a (wrong) key:
             // wait for the user.
-            _ => prompt_shown = true,
+            _ => {
+                prompt_shown = true;
+                if let Some(notify) = on_prompt.take() {
+                    notify();
+                }
+            }
         }
     };
     client.unroute(REGISTER_ID);
@@ -127,15 +146,51 @@ pub async fn enable_wake_on_lan(client: &mut SsapClient) -> bool {
     matches!(client.request(close).await, Ok(reply) if reply["type"] == "response")
 }
 
+/// The request that returns the TV's network interfaces and their MACs (needs the
+/// `READ_NETWORK_STATE` permission, which the V3 manifest has; checked on a real TV).
+const URI_GETINFO: &str = "ssap://com.webos.service.connectionmanager/getinfo";
+
+/// The TV's wired and Wi-Fi MACs in WinUI format, wired first; the Wi-Fi Direct
+/// (`p2pInfo`) MAC is left out (plan.md decision 2026-12-11). Empty if the request
+/// fails. New in the Rust port (`-pair`, `-setup`).
+pub async fn tv_macs(client: &mut SsapClient) -> Vec<String> {
+    let request = json!({ "type": "request", "uri": URI_GETINFO });
+    let Ok(reply) = client.request(request).await else {
+        return Vec::new();
+    };
+    if reply["type"] != "response" {
+        return Vec::new();
+    }
+    let mut macs = Vec::new();
+    for interface in ["wiredInfo", "wifiInfo"] {
+        let mac = reply["payload"][interface]["macAddress"]
+            .as_str()
+            .and_then(normalize_mac);
+        if let Some(mac) = mac
+            && mac != "00:00:00:00:00:00"
+            && !macs.contains(&mac)
+        {
+            macs.push(mac);
+        }
+    }
+    macs
+}
+
 /// How `-pair` ended for one device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PairReport {
     /// New key received and saved; `wake_on_lan_enabled` says whether turning on the
     /// TV's network-wake setting worked.
+    /// `macs_added`: MACs from the TV that were missing in the device's list and have
+    /// been added to the configuration file.
     Paired {
         wake_on_lan_enabled: bool,
+        macs_added: Vec<String>,
     },
-    AlreadyPaired,
+    /// The stored key was accepted (`macs_added` as for `Paired`).
+    AlreadyPaired {
+        macs_added: Vec<String>,
+    },
     /// With the TV's error text, if it sent one.
     Rejected(Option<String>),
     PromptTimedOut,
@@ -146,6 +201,8 @@ pub enum PairError {
     Ssap(SsapError),
     /// The TV paired, but the key could not be written to the configuration file.
     SaveKey(std::io::Error),
+    /// The MACs from the TV could not be written to the configuration file.
+    SaveMacs(std::io::Error),
 }
 
 impl fmt::Display for PairError {
@@ -154,6 +211,12 @@ impl fmt::Display for PairError {
             PairError::Ssap(error) => write!(f, "{error}"),
             PairError::SaveKey(error) => {
                 write!(f, "Paired, but the pairing key could not be saved: {error}")
+            }
+            PairError::SaveMacs(error) => {
+                write!(
+                    f,
+                    "Paired, but the MAC addresses could not be saved: {error}"
+                )
             }
         }
     }
@@ -169,7 +232,7 @@ impl From<SsapError> for PairError {
 }
 
 /// `-pair` for one device: connect, register (prompting if needed), save a new key
-/// to `config_path` and turn on network wake on the TV.
+/// to `config_path`, turn on network wake on the TV, and add the TV's missing MACs.
 pub async fn pair_device(
     device: &Device,
     config_path: &Path,
@@ -186,7 +249,9 @@ pub async fn pair_on(
     config_path: &Path,
 ) -> Result<PairReport, PairError> {
     let report = match register(&mut client, &device.session_key).await? {
-        Registration::KeyAccepted => PairReport::AlreadyPaired,
+        Registration::KeyAccepted => PairReport::AlreadyPaired {
+            macs_added: add_tv_macs(&mut client, device, config_path).await?,
+        },
         Registration::Rejected(detail) => PairReport::Rejected(detail),
         Registration::PromptTimedOut => PairReport::PromptTimedOut,
         Registration::NewKey(key) => {
@@ -194,9 +259,79 @@ pub async fn pair_on(
             let wake_on_lan_enabled = enable_wake_on_lan(&mut client).await;
             PairReport::Paired {
                 wake_on_lan_enabled,
+                macs_added: add_tv_macs(&mut client, device, config_path).await?,
             }
         }
     };
     client.close().await;
     Ok(report)
+}
+
+/// After a successful `-pair`: add the TV's MACs that the device doesn't have yet
+/// (plan.md decision 2026-12-11). If the TV doesn't answer getinfo, nothing happens.
+async fn add_tv_macs(
+    client: &mut SsapClient,
+    device: &Device,
+    config_path: &Path,
+) -> Result<Vec<String>, PairError> {
+    let macs = tv_macs(client).await;
+    if macs.is_empty() {
+        return Ok(Vec::new());
+    }
+    add_macs(config_path, &device.id, &macs).map_err(PairError::SaveMacs)
+}
+
+/// A TV that `-setup` paired with; nothing has been saved yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupPairing {
+    /// The key to save: the new one, or the stored one the TV accepted.
+    pub key: String,
+    /// True if the user accepted the prompt (a new key), false if the stored key
+    /// was accepted.
+    pub new_key: bool,
+    /// Only tried after a new key (like `-pair`); false otherwise.
+    pub wake_on_lan_enabled: bool,
+    /// The TV's wired and Wi-Fi MACs ([`tv_macs`]); empty if it didn't answer.
+    pub macs: Vec<String>,
+}
+
+/// How pairing in `-setup` ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupPairReport {
+    Paired(SetupPairing),
+    /// With the TV's error text, if it sent one.
+    Rejected(Option<String>),
+    PromptTimedOut,
+}
+
+/// `-setup`: register with `stored_key` (empty for a new TV), turn on network wake
+/// after a new key, and ask for the TV's MACs. Unlike [`pair_on`] nothing is
+/// written: `-setup` saves the device only after pairing worked (plan.md decision
+/// 2026-12-11). `on_prompt` is called when the TV shows the prompt.
+pub async fn pair_for_setup(
+    mut client: SsapClient,
+    stored_key: &str,
+    on_prompt: impl FnOnce(),
+) -> Result<SetupPairReport, SsapError> {
+    let (key, new_key) = match register_with_notice(&mut client, stored_key, on_prompt).await? {
+        Registration::KeyAccepted => (stored_key.to_string(), false),
+        Registration::NewKey(key) => (key, true),
+        Registration::Rejected(detail) => {
+            client.close().await;
+            return Ok(SetupPairReport::Rejected(detail));
+        }
+        Registration::PromptTimedOut => {
+            client.close().await;
+            return Ok(SetupPairReport::PromptTimedOut);
+        }
+    };
+    let wake_on_lan_enabled = new_key && enable_wake_on_lan(&mut client).await;
+    let macs = tv_macs(&mut client).await;
+    client.close().await;
+    Ok(SetupPairReport::Paired(SetupPairing {
+        key,
+        new_key,
+        wake_on_lan_enabled,
+        macs,
+    }))
 }

@@ -20,6 +20,9 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # The Stream/Sink traits that tokio-tungstenite's API is built on (already one of its
 # own dependencies).
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+if-addrs = { version = "0.16", default-features = false }
+quick-xml = { version = "0.42", default-features = false }
+socket2 = "0.6"
 
 [dev-dependencies]
 # `test-util` lets tests pause the clock, so timing tests run instantly.

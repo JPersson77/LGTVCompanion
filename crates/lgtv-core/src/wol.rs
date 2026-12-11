@@ -51,6 +51,17 @@ pub fn parse_mac(text: &str) -> Option<[u8; 6]> {
     Some(mac)
 }
 
+/// A MAC address as the WinUI app stores it: uppercase hex, colon-separated
+/// ("A8:23:FE:01:02:03").
+///
+/// Port of: LGTV Companion UI WinUI/DeviceScanner.cpp scanner::Scan() (MAC text)
+pub fn format_mac(mac: &[u8; 6]) -> String {
+    mac.iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 /// The subnet's broadcast address as text, e.g. ("192.168.1.10", "255.255.255.0")
 /// → "192.168.1.255". `None` when either value doesn't have exactly four parts.
 ///
@@ -227,6 +238,17 @@ pub(crate) async fn send_until(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn format_mac_like_winui() {
+        assert_eq!(
+            format_mac(&[0xa8, 0x23, 0xfe, 0x01, 0x02, 0x03]),
+            "A8:23:FE:01:02:03"
+        );
+        let text = format_mac(&[0, 0x1b, 0xff, 0x10, 0x9, 0xab]);
+        assert_eq!(text, "00:1B:FF:10:09:AB");
+        assert_eq!(parse_mac(&text), Some([0, 0x1b, 0xff, 0x10, 0x9, 0xab]));
+    }
 
     #[test]
     fn magic_packet_layout() {

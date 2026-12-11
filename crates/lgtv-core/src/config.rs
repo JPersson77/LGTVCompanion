@@ -271,6 +271,47 @@ pub fn save_session_key(path: &Path, device_id: &str, key: &str) -> std::io::Res
     std::fs::write(path, to_cpp_file_text(&document))
 }
 
+/// Append to `device_id`'s `MAC` list every MAC in `macs` (WinUI format) that it
+/// doesn't have yet, comparing in WinUI format. The file is read again and only that
+/// list changes; nothing is written if no MAC is missing. Returns the MACs added.
+/// New in the Rust port (`-pair`, plan.md decision 2026-12-11).
+pub fn add_macs(path: &Path, device_id: &str, macs: &[String]) -> std::io::Result<Vec<String>> {
+    use crate::setup::normalize_mac;
+    let bytes = std::fs::read(path)?;
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
+    let mut document: Value = serde_json::from_slice(bytes).map_err(std::io::Error::other)?;
+    let device = document
+        .get_mut(device_id)
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| std::io::Error::other(format!("{device_id} is not a JSON object")))?;
+    let list = device
+        .entry("MAC")
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if list.is_null() {
+        *list = Value::Array(Vec::new());
+    }
+    let list = list
+        .as_array_mut()
+        .ok_or_else(|| std::io::Error::other(format!("MAC of {device_id} is not a list")))?;
+    let known: Vec<String> = list
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(normalize_mac)
+        .collect();
+    let mut added = Vec::new();
+    for mac in macs {
+        if !known.contains(mac) && !added.contains(mac) {
+            added.push(mac.clone());
+        }
+    }
+    if added.is_empty() {
+        return Ok(added);
+    }
+    list.extend(added.iter().cloned().map(Value::String));
+    std::fs::write(path, to_cpp_file_text(&document))?;
+    Ok(added)
+}
+
 /// Format a JSON document like nlohmann `o << std::setw(4) << json << std::endl`:
 /// 4-space indent, keys sorted, a final newline. On Windows the C++ `std::ofstream`
 /// (text mode) writes CRLF line endings, so this does too.
@@ -653,6 +694,47 @@ mod tests {
         let missing = dir.join("missing.json");
         assert!(save_session_key(&missing, "Device1", "x").is_err());
         assert!(!missing.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn add_macs_appends_only_missing_ones() {
+        let dir = std::env::temp_dir().join(format!("lgtvc-macs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"Device1": {"MAC": ["a8-23-fe-01-02-03"], "Name": "TV"},
+                "Device2": {"Name": "no MAC list"},
+                "LGTV Companion": {"Version": 3}}"#,
+        )
+        .unwrap();
+        let wired = "A8:23:FE:01:02:03".to_string();
+        let wifi = "A8:23:FE:01:02:04".to_string();
+        let macs = [wired.clone(), wifi.clone()];
+
+        assert_eq!(
+            add_macs(&path, "Device1", &macs).unwrap(),
+            std::slice::from_ref(&wifi)
+        );
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        // The existing entry keeps its own spelling
+        assert_eq!(
+            written["Device1"],
+            serde_json::json!({"MAC": ["a8-23-fe-01-02-03", wifi], "Name": "TV"})
+        );
+
+        // Nothing missing: nothing written
+        let before = std::fs::read(&path).unwrap();
+        assert!(add_macs(&path, "Device1", &macs).unwrap().is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        // A device without a MAC list gets one
+        assert_eq!(add_macs(&path, "Device2", &macs).unwrap(), macs);
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(written["Device2"]["MAC"], serde_json::json!(macs));
+
+        assert!(add_macs(&path, "Device9", &macs).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -164,3 +164,55 @@ fn settings_validation() {
         format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
     );
 }
+
+/// -add_device cases that are settled from the config alone (no TV, no network).
+#[test]
+fn add_device_without_tv() {
+    // Runs without configured devices (no "No devices configured" error)
+    assert_eq!(
+        run(None, &["-add_device", "192.168.1"]),
+        "{\"command\":\"add_device\",\"error\":\"The IP address is invalid.\"}\n"
+    );
+    assert_eq!(
+        cli(&[
+            "-add_device",
+            "192.168.1.10",
+            "A8-23-FE-01-02-03",
+            "Some",
+            "name"
+        ]),
+        "{\"Device1\":{\"info\":\"Device already configured.\"}}\n"
+    );
+    assert_eq!(
+        cli(&["-add_device", "192.168.1.20", "a823fe010203"]),
+        "{\"Device1\":{\"info\":\"Device already configured; IP address updated.\",\"warning\":\"Run lgtvcli -restart to apply the change.\"}}\n"
+    );
+    assert_eq!(
+        cli(&["-add_device", "192.168.1.11", "11:22:33:44:55:66"]),
+        "{\"error\":\"The IP address is already used by Device2.\"}\n"
+    );
+}
+
+/// `-setup` checks before the wizard starts: it must be alone, and it needs a
+/// terminal (`Command::output()` gives the child no console input). Exit code 1,
+/// unlike the other commands.
+#[test]
+fn setup_refuses_other_commands_and_non_terminals() {
+    let setup = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lgtvcli"))
+            .args(args)
+            .env("LGTVC_CONFIG", "does-not-exist.json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        setup(&["-setup", "-poweron", "Device1"]),
+        "-setup must be used on its own.\n"
+    );
+    assert_eq!(
+        setup(&["-setup"]),
+        "-setup is interactive: run it in a terminal, or use -scan, -add_device and -pair.\n"
+    );
+}

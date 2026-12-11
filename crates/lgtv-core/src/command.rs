@@ -35,6 +35,23 @@ pub enum Command {
     /// `-pair`: register with the TV, showing the pairing prompt if needed, and save
     /// the new key. New in the Rust port (approved addition, plan.md).
     Pair,
+    /// `-scan`: find webOS TVs on the network (SSDP). Takes no devices. New in the
+    /// Rust port (approved addition, plan.md).
+    Scan,
+    /// `-add_device <ip> [mac] [name]`: add a TV to the configuration. A missing MAC or
+    /// name is looked up when the command runs. New in the Rust port (plan.md).
+    AddDevice {
+        ip: std::net::Ipv4Addr,
+        /// Normalised (WinUI format).
+        mac: Option<String>,
+        name: Option<String>,
+    },
+    /// `-restart`: restart the LGTV Companion service and daemon so they read the
+    /// configuration again. Takes no devices. New in the Rust port (plan.md).
+    Restart,
+    /// `-setup`: the interactive setup wizard (scan, pair, save). Must be alone on the
+    /// command line; run by the CLI itself, not the executor. New in the Rust port.
+    Setup,
     /// A plain SSAP request to `ssap://<uri>`; `payload` None means no payload key.
     Request { uri: String, payload: Option<Value> },
     /// One setting from the settings table, sent via luna `setSystemSettings`.
@@ -62,6 +79,24 @@ pub enum Command {
     Sequence(Vec<Command>),
 }
 
+impl Command {
+    /// Commands that work before any device is configured (new in the Rust port;
+    /// everything else first gets C++'s "No devices configured" error, even -help).
+    pub fn is_setup(&self) -> bool {
+        matches!(
+            self,
+            Command::Scan | Command::AddDevice { .. } | Command::Restart | Command::Setup
+        )
+    }
+}
+
+/// The names (lowercase, without `-`) of the commands for which [`Command::is_setup`] is
+/// true, so a setup command with bad arguments still runs without devices and can
+/// report its own error.
+pub fn is_setup_name(name: &str) -> bool {
+    matches!(name, "scan" | "add_device" | "restart" | "setup")
+}
+
 /// A command plus the device selectors (IDs or names) it applies to.
 /// No selectors means all devices.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +112,8 @@ pub enum ParseErrorKind {
     InvalidJson(String),
     /// Holds the list of valid arguments (`ValidArgs`).
     InvalidArgument(String),
+    /// A specific problem with an argument; the text is the error message.
+    Invalid(String),
     InvalidCommand,
 }
 
@@ -102,6 +139,7 @@ impl ParseError {
                 "Invalid argument.".to_string()
             }
             ParseErrorKind::InvalidCommand => "Invalid command.".to_string(),
+            ParseErrorKind::Invalid(message) => message.clone(),
         };
         err.insert("error".into(), message.into());
         err.insert("command".into(), self.command.clone().into());
@@ -217,6 +255,13 @@ pub fn parse_command(words: &[String]) -> Result<ParsedCommand, ParseError> {
 
         // SETUP (new in the Rust port)
         "pair" => parsed(Command::Pair, 1),
+        // Arguments after -scan are ignored, like after -help
+        "scan" => parsed(Command::Scan, n),
+        "restart" => parsed(Command::Restart, n),
+        "setup" => parsed(Command::Setup, n),
+        "add_device" => parse_add_device(words)
+            .map_err(error)
+            .and_then(|c| parsed(c, n)),
 
         // SET HDMI INPUT: -sethdmiX … or -sethdmi X …
         c if c.starts_with("sethdmi") => {
@@ -472,6 +517,35 @@ pub fn parse_command(words: &[String]) -> Result<ParsedCommand, ParseError> {
 }
 
 /// Port of: LGTV Companion Console/Console.cpp ProcessCommand() (settings table branch)
+/// `-add_device <ip> [mac] [name]` (plan.md decisions 2026-12-11): the word after the
+/// IP is the MAC if it is one; a word that looks like a MAC but isn't valid is an
+/// error; otherwise it starts the name, and all remaining words form the name
+/// (joined with spaces, so an unquoted `Living room` works).
+fn parse_add_device(words: &[String]) -> Result<Command, ParseErrorKind> {
+    use crate::setup::{looks_like_mac, normalize_mac, parse_ip};
+    let ip_text = words.get(1).ok_or(ParseErrorKind::MissingArgument)?;
+    let ip = parse_ip(ip_text)
+        .ok_or_else(|| ParseErrorKind::Invalid("The IP address is invalid.".into()))?;
+    let mut rest = words.get(2..).unwrap_or_default();
+    let mut mac = None;
+    if let Some(first) = rest.first() {
+        if let Some(normalized) = normalize_mac(first) {
+            mac = Some(normalized);
+            rest = &rest[1..];
+        } else if looks_like_mac(first) {
+            return Err(ParseErrorKind::Invalid(
+                "The MAC address is invalid.".into(),
+            ));
+        }
+    }
+    let name = rest.join(" ");
+    Ok(Command::AddDevice {
+        ip,
+        mac,
+        name: (!name.is_empty()).then_some(name),
+    })
+}
+
 fn parse_setting(
     setting: &SettingCommand,
     words: &[String],
@@ -639,6 +713,111 @@ mod tests {
         assert_eq!(p.command, Command::Pair);
         assert_eq!(p.devices, ["Device2", "Bedroom TV"]);
         assert!(devices(&["-pair"]).is_empty());
+    }
+
+    #[test]
+    fn scan_takes_no_devices() {
+        let p = parse(&["-Scan", "Device1"]).unwrap();
+        assert_eq!(p.command, Command::Scan);
+        assert!(p.devices.is_empty());
+    }
+
+    fn add_device(line: &[&str]) -> Command {
+        parse(line).unwrap().command
+    }
+
+    #[test]
+    fn add_device_arguments() {
+        let ip = std::net::Ipv4Addr::new(192, 168, 1, 56);
+        let mac = Some("A8:23:FE:01:02:03".to_string());
+        assert_eq!(
+            add_device(&["-add_device", "192.168.1.56"]),
+            Command::AddDevice {
+                ip,
+                mac: None,
+                name: None
+            }
+        );
+        assert_eq!(
+            add_device(&["-ADD_DEVICE", "192.168.1.56", "a8-23-fe-01-02-03"]),
+            Command::AddDevice {
+                ip,
+                mac: mac.clone(),
+                name: None
+            }
+        );
+        assert_eq!(
+            add_device(&[
+                "-add_device",
+                "192.168.1.56",
+                "a823fe010203",
+                "Living",
+                "room"
+            ]),
+            Command::AddDevice {
+                ip,
+                mac: mac.clone(),
+                name: Some("Living room".into())
+            }
+        );
+        assert_eq!(
+            add_device(&["-add_device", "192.168.1.56", "Living room"]),
+            Command::AddDevice {
+                ip,
+                mac: None,
+                name: Some("Living room".into())
+            }
+        );
+        // Device selectors don't apply: every word is part of the name
+        assert!(
+            parse(&["-add_device", "192.168.1.56", "TV", "Device1"])
+                .unwrap()
+                .devices
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn add_device_errors() {
+        assert_eq!(
+            error_json(&["-add_device"]),
+            r#"{"command":"add_device","error":"Missing argument."}"#
+        );
+        assert_eq!(
+            error_json(&["-add_device", "192.168.1"]),
+            r#"{"command":"add_device","error":"The IP address is invalid."}"#
+        );
+        assert_eq!(
+            error_json(&["-add_device", "0.0.0.0"]),
+            r#"{"command":"add_device","error":"The IP address is invalid."}"#
+        );
+        assert_eq!(
+            error_json(&["-add_device", "192.168.1.56", "AA:BB:CC:DD:EE:F", "TV"]),
+            r#"{"command":"add_device","error":"The MAC address is invalid."}"#
+        );
+    }
+
+    #[test]
+    fn setup_commands() {
+        assert!(parse(&["-scan"]).unwrap().command.is_setup());
+        assert!(parse(&["-restart"]).unwrap().command.is_setup());
+        assert_eq!(parse(&["-setup"]).unwrap().command, Command::Setup);
+        assert!(Command::Setup.is_setup() && is_setup_name("setup"));
+        assert!(
+            parse(&["-add_device", "10.0.0.2"])
+                .unwrap()
+                .command
+                .is_setup()
+        );
+        for line in [
+            &["-pair"][..],
+            &["-help"],
+            &["-of"],
+            &["-poweron"],
+            &["-mute"],
+        ] {
+            assert!(!parse(line).unwrap().command.is_setup(), "{line:?}");
+        }
     }
 
     #[test]

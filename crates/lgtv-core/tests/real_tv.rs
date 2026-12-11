@@ -107,3 +107,151 @@ async fn capture_invalid_key_and_wait() {
     print_frames(&mut ws, Duration::from_secs(60)).await;
     let _ = ws.close(None).await;
 }
+
+/// Replace every MAC-looking string ("xx:xx:xx:xx:xx:xx" or with '-') in `value`, so
+/// the printout can be pasted into a fixture without real MACs.
+fn mask_macs(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => {
+            let bytes = text.as_bytes();
+            let looks_like_mac = bytes.len() == 17
+                && bytes.iter().enumerate().all(|(i, b)| {
+                    if i % 3 == 2 {
+                        *b == b':' || *b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                });
+            if looks_like_mac {
+                *text = "aa:bb:cc:dd:ee:ff".to_string();
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(mask_macs),
+        Value::Object(map) => map.values_mut().for_each(mask_macs),
+        _ => {}
+    }
+}
+
+/// M4: what does `connectionmanager/getinfo` return with the V3 permissions?
+/// Needs the paired key in `LGTV_KEY` (MACs are masked in the printout).
+#[tokio::test]
+#[ignore]
+async fn capture_getinfo() {
+    use lgtv_core::pairing::{Registration, register};
+    use lgtv_core::ssap::{SsapClient, Timeouts};
+    let ip = tv_ip();
+    let key = std::env::var("LGTV_KEY").expect("set LGTV_KEY to the paired key");
+    let mut client = SsapClient::connect(&ip, 3001, true, Timeouts::default())
+        .await
+        .unwrap();
+    let registration = register(&mut client, &key).await.unwrap();
+    assert!(
+        matches!(registration, Registration::KeyAccepted),
+        "the key was not accepted"
+    );
+    for uri in [
+        "ssap://com.webos.service.connectionmanager/getinfo",
+        "ssap://com.webos.service.connectionmanager/getStatus",
+    ] {
+        println!("{uri}:");
+        let request = serde_json::json!({"type": "request", "uri": uri});
+        match client.request(request).await {
+            Ok(mut reply) => {
+                // Optional: LGTV_COMPARE=<12 hex digits> prints which MAC (if any)
+                // equals it, without printing the MACs themselves.
+                if let Ok(compare) = std::env::var("LGTV_COMPARE") {
+                    for field in ["wiredInfo", "wifiInfo", "p2pInfo"] {
+                        let mac = reply["payload"][field]["macAddress"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .replace([':', '-'], "");
+                        println!(
+                            "  {field} equals LGTV_COMPARE: {}",
+                            mac.eq_ignore_ascii_case(&compare)
+                        );
+                    }
+                }
+                mask_macs(&mut reply);
+                println!("  TV: {reply}");
+            }
+            Err(error) => println!("  error: {error}"),
+        }
+    }
+    client.close().await;
+}
+
+/// M4: SSDP search for the webOS second-screen service, sent from the adapter that
+/// reaches the TV; prints every answer within 5 s, then fetches the TV's LOCATION URL
+/// with a plain HTTP GET and prints the reply.
+#[test]
+#[ignore]
+fn capture_ssdp_and_description() {
+    use std::io::{Read, Write};
+    use std::net::{TcpStream as StdTcp, UdpSocket};
+    let ip = tv_ip();
+    let local = lgtv_core::wol::local_address_towards(&ip).expect("no route to the TV");
+    let socket = UdpSocket::bind((local, 0)).unwrap();
+    socket.set_multicast_ttl_v4(2).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    let search = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n";
+    for _ in 0..2 {
+        socket
+            .send_to(search.as_bytes(), "239.255.255.250:1900")
+            .unwrap();
+    }
+    println!("M-SEARCH sent from {local}; answers within 5 s:");
+    let end = std::time::Instant::now() + Duration::from_secs(5);
+    let mut location = None;
+    let mut buffer = [0u8; 4096];
+    while std::time::Instant::now() < end {
+        let Ok((size, from)) = socket.recv_from(&mut buffer) else {
+            continue;
+        };
+        let text = String::from_utf8_lossy(&buffer[..size]).to_string();
+        println!("--- from {from} ({size} bytes):\n{text}");
+        if from.ip().to_string() == ip {
+            for line in text.lines() {
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("location")
+                {
+                    location = Some(value.trim().to_string());
+                }
+            }
+        }
+    }
+    let Some(location) = location else {
+        println!("no answer from {ip}");
+        return;
+    };
+    // http://host:port/path
+    let rest = location.strip_prefix("http://").expect("not an http URL");
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let path = if path.is_empty() { "/" } else { path };
+    println!("=== GET {location}");
+    let mut tcp = StdTcp::connect(host).unwrap();
+    tcp.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    write!(
+        tcp,
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = Vec::new();
+    let _ = tcp.read_to_end(&mut reply);
+    println!("{}", String::from_utf8_lossy(&reply));
+}
+
+/// M4: find one TV by IP (multicast search ending at its first answer), as
+/// -add_device does for the name. (A unicast M-SEARCH to the TV's IP got no answer
+/// on a real TV, also with the multicast HOST header; checked 2026-12-11.)
+#[tokio::test]
+#[ignore]
+async fn capture_scan_one() {
+    use lgtv_core::discovery::{SCAN_ONE_TIME, scan_one};
+    let ip = tv_ip().parse().expect("LGTV_IP is not an IPv4 address");
+    let started = std::time::Instant::now();
+    let found = scan_one(ip, SCAN_ONE_TIME).await;
+    println!("after {:?}: {found:?}", started.elapsed());
+}

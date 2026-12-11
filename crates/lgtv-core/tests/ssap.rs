@@ -4,7 +4,7 @@ mod common;
 
 use common::{MockTv, Step, reply};
 use lgtv_core::config::Device;
-use lgtv_core::pairing::{self, PairReport, Registration};
+use lgtv_core::pairing::{self, PairReport, Registration, SetupPairReport, SetupPairing};
 use lgtv_core::ssap::{SsapError, Timeouts};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -17,6 +17,10 @@ const ALREADY_IN_PROGRESS: &str = include_str!("fixtures/register_already_in_pro
 const TOO_MANY_REQUESTS: &str = include_str!("fixtures/register_too_many_requests.json");
 const ALERT_CREATED: &str = include_str!("fixtures/luna_alert_created.json");
 const ALERT_CLOSED: &str = include_str!("fixtures/luna_alert_closed.json");
+const GETINFO: &str = include_str!("fixtures/getinfo.json");
+const GETINFO_URI: &str = "ssap://com.webos.service.connectionmanager/getinfo";
+const WIRED: &str = "AA:BB:CC:DD:EE:01";
+const WIFI: &str = "AA:BB:CC:DD:EE:02";
 
 /// Short timeouts, so the timeout tests finish quickly.
 fn quick() -> Timeouts {
@@ -213,11 +217,12 @@ async fn replies_are_matched_by_id() {
     assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
 }
 
-/// Mock TV that handles the two luna steps of enabling Wake-on-LAN.
+/// Mock TV that handles the two luna steps of enabling Wake-on-LAN. and getinfo.
 fn luna_script(create_reply: &'static str) -> impl FnMut(&Value) -> Vec<Step> + Send {
     move |frame: &Value| match frame["uri"].as_str() {
         Some("ssap://system.notifications/createAlert") => vec![reply(create_reply, frame)],
         Some("ssap://system.notifications/closeAlert") => vec![reply(ALERT_CLOSED, frame)],
+        Some(GETINFO_URI) => vec![reply(GETINFO, frame)],
         _ => vec![],
     }
 }
@@ -287,7 +292,8 @@ async fn pair_saves_the_key_and_enables_wake_on_lan() {
     assert_eq!(
         report,
         PairReport::Paired {
-            wake_on_lan_enabled: true
+            wake_on_lan_enabled: true,
+            macs_added: vec![WIRED.to_string(), WIFI.to_string()],
         }
     );
     let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -296,19 +302,156 @@ async fn pair_saves_the_key_and_enables_wake_on_lan() {
         "0123456789abcdef0123456789abcdef"
     );
     assert_eq!(saved["Device1"]["IP"], "127.0.0.1");
+    assert_eq!(saved["Device1"]["MAC"], json!([WIRED, WIFI]));
+}
+
+/// Mock TV that accepts the stored key and answers getinfo.
+fn accepting_tv(frame: &Value) -> Vec<Step> {
+    if frame["type"] == "register" {
+        vec![reply(STORED_KEY, frame)]
+    } else if frame["uri"] == GETINFO_URI {
+        vec![reply(GETINFO, frame)]
+    } else {
+        vec![]
+    }
 }
 
 #[tokio::test]
-async fn pair_with_accepted_key_changes_nothing() {
-    let original = r#"{"Device1": {"SessionKey": "STOREDKEY"}, "LGTV Companion": {"Version": 3}}"#;
+async fn pair_with_accepted_key_and_all_macs_changes_nothing() {
+    let original = r#"{"Device1": {"SessionKey": "STOREDKEY", "MAC": ["aa:bb:cc:dd:ee:02", "AA-BB-CC-DD-EE-01"]}, "LGTV Companion": {"Version": 3}}"#;
     let path = temp_config(original);
-    let tv = MockTv::start(true, |frame| vec![reply(STORED_KEY, frame)]).await;
+    let tv = MockTv::start(true, accepting_tv).await;
     let client = tv.connect(Timeouts::default()).await;
     let report = pairing::pair_on(client, &device("STOREDKEY"), &path)
         .await
         .unwrap();
-    assert_eq!(report, PairReport::AlreadyPaired);
+    assert_eq!(report, PairReport::AlreadyPaired { macs_added: vec![] });
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    // only the register message: no luna requests
-    assert_eq!(tv.received().len(), 1);
+    // register and getinfo only: no luna requests
+    let uris: Vec<Value> = tv.received().iter().map(|f| f["uri"].clone()).collect();
+    assert_eq!(uris, [Value::Null, json!(GETINFO_URI)]);
+}
+
+#[tokio::test]
+async fn pair_with_accepted_key_adds_the_missing_mac() {
+    let path = temp_config(
+        r#"{"Device1": {"SessionKey": "STOREDKEY", "MAC": ["AA:BB:CC:DD:EE:01"]}, "LGTV Companion": {"Version": 3}}"#,
+    );
+    let tv = MockTv::start(true, accepting_tv).await;
+    let client = tv.connect(Timeouts::default()).await;
+    let report = pairing::pair_on(client, &device("STOREDKEY"), &path)
+        .await
+        .unwrap();
+    assert_eq!(
+        report,
+        PairReport::AlreadyPaired {
+            macs_added: vec![WIFI.to_string()]
+        }
+    );
+    let saved: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["Device1"]["MAC"], json!([WIRED, WIFI]));
+    assert_eq!(saved["Device1"]["SessionKey"], "STOREDKEY");
+}
+
+/// getinfo unanswered: pairing still succeeds, nothing is added.
+#[tokio::test]
+async fn pair_without_getinfo_answer_adds_nothing() {
+    let original = r#"{"Device1": {"SessionKey": "STOREDKEY"}, "LGTV Companion": {"Version": 3}}"#;
+    let path = temp_config(original);
+    let tv = MockTv::start(false, |frame| {
+        if frame["type"] == "register" {
+            vec![reply(STORED_KEY, frame)]
+        } else {
+            vec![]
+        }
+    })
+    .await;
+    let client = tv.connect(quick()).await;
+    let report = pairing::pair_on(client, &device("STOREDKEY"), &path)
+        .await
+        .unwrap();
+    assert_eq!(report, PairReport::AlreadyPaired { macs_added: vec![] });
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+}
+
+#[tokio::test]
+async fn tv_macs_skips_wifi_direct_and_duplicates() {
+    const SAME: &str = r#"{"type":"response","id":"x","payload":{"returnValue":true,
+        "wiredInfo":{"macAddress":"aa:bb:cc:dd:ee:01"},"wifiInfo":{"macAddress":"AA-BB-CC-DD-EE-01"},
+        "p2pInfo":{"macAddress":"aa:bb:cc:dd:ee:03"}}}"#;
+    let tv = MockTv::start(false, |frame| vec![reply(SAME, frame)]).await;
+    let mut client = tv.connect(Timeouts::default()).await;
+    assert_eq!(pairing::tv_macs(&mut client).await, [WIRED]);
+
+    let tv = MockTv::start(false, |frame| vec![reply(GETINFO, frame)]).await;
+    let mut client = tv.connect(Timeouts::default()).await;
+    assert_eq!(pairing::tv_macs(&mut client).await, [WIRED, WIFI]);
+}
+
+/// `-setup` on a new TV: the prompt notice fires once, the new key comes back with
+/// both MACs and network wake turned on; nothing is written anywhere.
+#[tokio::test]
+async fn setup_pairing_with_prompt() {
+    let mut luna = luna_script(ALERT_CREATED);
+    let tv = MockTv::start(false, move |frame| {
+        if frame["type"] == "register" {
+            vec![reply(PROMPT, frame), reply(NEW_KEY, frame)]
+        } else {
+            luna(frame)
+        }
+    })
+    .await;
+    let client = tv.connect(Timeouts::default()).await;
+    let mut notices = 0;
+    let report = pairing::pair_for_setup(client, "", || notices += 1)
+        .await
+        .unwrap();
+    assert_eq!(notices, 1);
+    assert_eq!(
+        report,
+        SetupPairReport::Paired(SetupPairing {
+            key: "0123456789abcdef0123456789abcdef".into(),
+            new_key: true,
+            wake_on_lan_enabled: true,
+            macs: vec![WIRED.to_string(), WIFI.to_string()],
+        })
+    );
+}
+
+/// A configured TV re-paired by `-setup`: the stored key is accepted silently, no
+/// network-wake request (only after a new key, like `-pair`).
+#[tokio::test]
+async fn setup_pairing_with_stored_key() {
+    let tv = MockTv::start(true, accepting_tv).await;
+    let client = tv.connect(Timeouts::default()).await;
+    let mut notices = 0;
+    let report = pairing::pair_for_setup(client, "STOREDKEY", || notices += 1)
+        .await
+        .unwrap();
+    assert_eq!(notices, 0);
+    assert_eq!(
+        report,
+        SetupPairReport::Paired(SetupPairing {
+            key: "STOREDKEY".into(),
+            new_key: false,
+            wake_on_lan_enabled: false,
+            macs: vec![WIRED.to_string(), WIFI.to_string()],
+        })
+    );
+    let uris: Vec<Value> = tv.received().iter().map(|f| f["uri"].clone()).collect();
+    assert_eq!(uris, [Value::Null, json!(GETINFO_URI)]);
+}
+
+#[tokio::test]
+async fn setup_pairing_rejected() {
+    let tv = MockTv::start(false, |frame| {
+        vec![reply(PROMPT, frame), reply(REJECTED, frame)]
+    })
+    .await;
+    let client = tv.connect(Timeouts::default()).await;
+    let report = pairing::pair_for_setup(client, "", || {}).await.unwrap();
+    assert_eq!(
+        report,
+        SetupPairReport::Rejected(Some("403 User rejected pairing".to_string()))
+    );
 }
