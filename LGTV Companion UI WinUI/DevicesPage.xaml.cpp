@@ -185,14 +185,47 @@ namespace winrt::LGTVCompanionUI::implementation
 		open.Content(chevron);
 		ToolTipService::SetToolTip(open, box_value(L"Device settings"));
 		Automation::AutomationProperties::SetName(open, L"Device settings");
-		open.Click([index](IInspectable const&, RoutedEventArgs const&)
+		weak_ref<TextBlock> weak_name = make_weak(name);
+		auto open_device = [index, weak_name]()
 		{
+			// the name of the device moves to the title of its page
+			if (auto source = weak_name.get())
+			{
+				try { Media::Animation::ConnectedAnimationService::GetForCurrentView().PrepareToAnimate(L"DeviceName", source); }
+				catch (hresult_error const&) {}
+			}
 			AppState::Get().navigate(L"device", index);
-		});
+		};
+		open.Click([open_device](IInspectable const&, RoutedEventArgs const&) { open_device(); });
 		Grid::SetColumn(open, 4);
 		grid.Children().Append(open);
 
 		card.Child(grid);
+
+		// the card reacts to the pointer like a button, and a click on its free space opens the device
+		weak_ref<Border> weak_card = make_weak(card);
+		auto paint = [weak_card](wchar_t const* brush)
+		{
+			if (auto target = weak_card.get())
+				target.Background(helpers::ResourceBrush(brush));
+		};
+		card.PointerEntered([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorSecondaryBrush"); });
+		card.PointerExited([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorDefaultBrush"); });
+		card.PointerCanceled([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorDefaultBrush"); });
+		card.PointerPressed([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"ControlFillColorTertiaryBrush"); });
+		card.PointerReleased([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorSecondaryBrush"); });
+		card.Tapped([open_device, weak_card](IInspectable const&, Input::TappedRoutedEventArgs const& args)
+		{
+			// a click on a button or the switch of the card is theirs, not one that opens the device
+			auto target = weak_card.get();
+			for (auto element = args.OriginalSource().try_as<DependencyObject>(); element && target && element != target;
+				element = Media::VisualTreeHelper::GetParent(element))
+			{
+				if (element.try_as<Primitives::ButtonBase>() || element.try_as<ToggleSwitch>())
+					return;
+			}
+			open_device();
+		});
 		return card;
 	}
 

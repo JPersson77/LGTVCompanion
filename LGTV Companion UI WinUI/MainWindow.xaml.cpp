@@ -36,6 +36,35 @@ namespace
 		if (page == L"guide") return xaml_typename<LGTVCompanionUI::GuidePage>();
 		return xaml_typename<LGTVCompanionUI::DevicesPage>();
 	}
+
+	// The position of a page in the navigation pane, to slide in from the side it is on
+	int paneIndex(std::wstring const& page)
+	{
+		static const wchar_t* order[] = { L"devices", L"general", L"idle", L"topology", L"streaming", L"scripting", L"logs", L"about" };
+		std::wstring tag = page == L"device" || page == L"guide" ? L"devices" : page;
+		for (int i = 0; i < (int)std::size(order); i++)
+			if (tag == order[i])
+				return i;
+		return 0;
+	}
+	bool belowDevices(std::wstring const& page)
+	{
+		return page == L"device" || page == L"guide";
+	}
+	// Drill in to a device or the guide, slide back out to Devices, slide sideways between the
+	// pages of the pane
+	Media::Animation::NavigationTransitionInfo transitionBetween(std::wstring const& from, std::wstring const& to)
+	{
+		using namespace Media::Animation;
+		if (from.empty())
+			return EntranceNavigationTransitionInfo();
+		if (belowDevices(to) && !belowDevices(from))
+			return DrillInNavigationTransitionInfo();
+		SlideNavigationTransitionInfo slide;
+		bool back_to_devices = belowDevices(from) && to == L"devices";
+		slide.Effect(back_to_devices || paneIndex(to) < paneIndex(from) ? SlideNavigationTransitionEffect::FromLeft : SlideNavigationTransitionEffect::FromRight);
+		return slide;
+	}
 }
 
 namespace winrt::LGTVCompanionUI::implementation
@@ -82,6 +111,8 @@ namespace winrt::LGTVCompanionUI::implementation
 		SetWindowSubclass(hwnd, SubclassProc, 1, (DWORD_PTR)this);
 		AppWindow().Closing({ this, &MainWindow::OnClosing });
 
+		helpers::AnimateVisibility(ChangesBar());
+		helpers::AnimateVisibility(UpdateBar());
 		state.onDirtyChanged = [this]() { UpdateChangesBar(); };
 		state.navigate = [this](std::wstring const& page, int parameter) { Navigate(page, parameter); };
 
@@ -145,10 +176,19 @@ namespace winrt::LGTVCompanionUI::implementation
 			Navigate(std::wstring(unbox_value<hstring>(item.Tag())), -1);
 	}
 
+	void MainWindow::OnItemInvoked(NavigationView const&, NavigationViewItemInvokedEventArgs const& args)
+	{
+		// Devices is already selected on a device page and in the guide: clicking it goes back to the list
+		auto item = args.InvokedItemContainer().try_as<NavigationViewItem>();
+		if (item && unbox_value_or<hstring>(item.Tag(), L"") == L"devices" && belowDevices(current_page_))
+			Navigate(L"devices", -1);
+	}
+
 	void MainWindow::Navigate(std::wstring const& page, int parameter, bool reload)
 	{
 		if (!reload && page == current_page_ && parameter == current_parameter_)
 			return;
+		std::wstring previous_page = current_page_;
 		current_page_ = page;
 		current_parameter_ = parameter;
 
@@ -171,7 +211,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (reload)
 			ContentFrame().Navigate(pageType(page), box_value(parameter), Media::Animation::SuppressNavigationTransitionInfo());
 		else
-			ContentFrame().Navigate(pageType(page), box_value(parameter));
+			ContentFrame().Navigate(pageType(page), box_value(parameter), transitionBetween(previous_page, page));
 		ContentFrame().BackStack().Clear();
 	}
 	void MainWindow::ReloadCurrentPage()
@@ -290,6 +330,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		bool available = helpers::IsNewVersionAvailable();
 		co_await helpers::ResumeForeground(dispatcher);
 		AppState::Get().newVersionAvailable = available;
+		UpdateBar().Visibility(available ? Visibility::Visible : Visibility::Collapsed);
 		UpdateBar().IsOpen(available);
 	}
 
