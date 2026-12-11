@@ -26,6 +26,63 @@ namespace winrt::LGTVCompanionUI::implementation
 		{
 			return tools::widen(AppState::Get().prefs.data_path_) + LOG_FILE;
 		}
+
+		// The scroll viewer inside a text box, once its template is applied
+		ScrollViewer innerScrollViewer(DependencyObject const& element)
+		{
+			int count = Media::VisualTreeHelper::GetChildrenCount(element);
+			for (int i = 0; i < count; i++)
+			{
+				DependencyObject child = Media::VisualTreeHelper::GetChild(element, i);
+				if (auto viewer = child.try_as<ScrollViewer>())
+					return viewer;
+				if (auto found = innerScrollViewer(child))
+					return found;
+			}
+			return nullptr;
+		}
+		bool isAtEnd(TextBox const& box)
+		{
+			ScrollViewer viewer = innerScrollViewer(box);
+			return !viewer || viewer.VerticalOffset() >= viewer.ScrollableHeight() - 2;
+		}
+		// Shows the end of the text, once the new text is laid out. Before the text box is on screen
+		// it waits for it to load.
+		void scrollToEnd(TextBox const& box)
+		{
+			auto scroll = [](TextBox const& target)
+			{
+				target.DispatcherQueue().TryEnqueue(Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, [target]()
+				{
+					if (ScrollViewer viewer = innerScrollViewer(target))
+						viewer.ChangeView(nullptr, viewer.ExtentHeight(), nullptr, true);
+				});
+			};
+			if (box.IsLoaded())
+			{
+				scroll(box);
+				return;
+			}
+			auto token = std::make_shared<event_token>();
+			*token = box.Loaded([scroll, token](IInspectable const& sender, RoutedEventArgs const&)
+			{
+				TextBox target = sender.as<TextBox>();
+				target.Loaded(*token);
+				scroll(target);
+			});
+		}
+		// Last write time and size of a file, 0 when it does not exist
+		void fileStamp(std::wstring const& path, ULONGLONG& stamp, ULONGLONG& size)
+		{
+			WIN32_FILE_ATTRIBUTE_DATA data{};
+			if (!GetFileAttributesEx(path.c_str(), GetFileExInfoStandard, &data))
+			{
+				stamp = size = 0;
+				return;
+			}
+			stamp = ((ULONGLONG)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime;
+			size = ((ULONGLONG)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+		}
 	}
 
 	LogsPage::LogsPage()
@@ -33,14 +90,23 @@ namespace winrt::LGTVCompanionUI::implementation
 		InitializeComponent();
 		Load();
 
-		LoadDaemon();
-		daemon_timer_ = DispatcherTimer();
-		daemon_timer_.Interval(std::chrono::seconds(1));
-		daemon_timer_.Tick([this](IInspectable const&, IInspectable const&) { LoadDaemon(); });
-		daemon_timer_.Start();
-		Unloaded([this](IInspectable const&, RoutedEventArgs const&) { daemon_timer_.Stop(); });
+		LoadDaemon(false);
+		// the log and the daemon refresh by themselves while the page is open
+		timer_ = DispatcherTimer();
+		timer_.Interval(std::chrono::seconds(1));
+		timer_.Tick([this](IInspectable const&, IInspectable const&) { OnTimer(); });
+		timer_.Start();
+		Unloaded([this](IInspectable const&, RoutedEventArgs const&) { timer_.Stop(); });
 	}
-	void LogsPage::LoadDaemon()
+	void LogsPage::OnTimer()
+	{
+		ULONGLONG stamp = 0, size = 0;
+		fileStamp(logPath(), stamp, size);
+		if (stamp != log_stamp_ || size != log_size_)
+			LoadLog(true);
+		LoadDaemon(true);
+	}
+	void LogsPage::LoadDaemon(bool follow)
 	{
 		ServiceClient::DaemonStatus status = ServiceClient::ReadDaemon();
 		DaemonStateText().Text(status.running ? L"Running" : L"Not running");
@@ -50,8 +116,10 @@ namespace winrt::LGTVCompanionUI::implementation
 		daemon_log_ = status.log;
 		std::wstring text = status.log;
 		text.erase(std::remove(text.begin(), text.end(), L'\n'), text.end());	// the text box wants \r as line break
+		bool at_end = !follow || isAtEnd(DaemonLogText());
 		DaemonLogText().Text(text);
-		DaemonLogText().Select((int32_t)text.size(), 0);
+		if (at_end)
+			scrollToEnd(DaemonLogText());
 	}
 	void LogsPage::Load()
 	{
@@ -61,8 +129,9 @@ namespace winrt::LGTVCompanionUI::implementation
 		loading_ = false;
 		LoadLog();
 	}
-	void LogsPage::LoadLog()
+	void LogsPage::LoadLog(bool follow)
 	{
+		fileStamp(logPath(), log_stamp_, log_size_);
 		std::string content;
 		HANDLE file = CreateFile(logPath().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 		if (file != INVALID_HANDLE_VALUE)
@@ -83,11 +152,15 @@ namespace winrt::LGTVCompanionUI::implementation
 			if ((size_t)size.QuadPart > LOG_TAIL_BYTES)
 				content.erase(0, content.find('\n') + 1);	// drop the cut first line
 		}
+		if (content.rfind("\xEF\xBB\xBF", 0) == 0)
+			content.erase(0, 3);	// a byte order mark leaves the text box blank
 		std::wstring text = tools::widen(content);
 		// the text box wants \r as line break
 		text.erase(std::remove(text.begin(), text.end(), L'\n'), text.end());
+		bool at_end = !follow || isAtEnd(LogText());
 		LogText().Text(text);
-		LogText().Select((int32_t)text.size(), 0);
+		if (at_end)
+			scrollToEnd(LogText());
 	}
 	void LogsPage::Commit()
 	{
