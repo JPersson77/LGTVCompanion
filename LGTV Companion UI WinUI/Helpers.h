@@ -38,6 +38,10 @@ namespace helpers
 		return winrt::Microsoft::UI::Xaml::Application::Current().Resources().Lookup(winrt::box_value(key)).as<winrt::Microsoft::UI::Xaml::Media::Brush>();
 	}
 
+	// Shows a help text in a popup next to the (i) button that was clicked, with an optional link
+	void ShowHelp(winrt::Windows::Foundation::IInspectable const& anchor, wchar_t const* title, wchar_t const* text,
+		wchar_t const* link_text = nullptr, wchar_t const* link_url = nullptr);
+
 	std::wstring WindowTitle();				// "LGTV Companion v5.7.0", other processes find the UI by it
 	std::wstring ExeFolder();				// with trailing backslash
 	// The folder of the daemon and the updater, with trailing backslash: the folder of this

@@ -433,15 +433,14 @@ namespace winrt::LGTVCompanionUI::implementation
 		}
 	}
 
-	fire_and_forget UserIdlePage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
+	void UserIdlePage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		auto strong = get_strong();
 		hstring topic = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
 		if (topic == L"process")
-			co_await dialogs::MessageAsync(XamlRoot(), L"User Idle Mode process control", strings::HelpProcessControl);
+			helpers::ShowHelp(sender, L"User Idle Mode process control", strings::HelpProcessControl);
 		else if (topic == L"keys")
-			co_await dialogs::MessageAsync(XamlRoot(), L"Ignored Keys", strings::HelpIgnoredKeys);
+			helpers::ShowHelp(sender, L"Ignored Keys", strings::HelpIgnoredKeys);
 		else
-			co_await dialogs::MessageAsync(XamlRoot(), L"User Idle Mode", strings::HelpUserIdle);
+			helpers::ShowHelp(sender, L"User Idle Mode", strings::HelpUserIdle);
 	}
 }

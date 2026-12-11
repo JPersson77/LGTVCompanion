@@ -8,15 +8,18 @@
             <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
 
                 <!-- Devices > name -->
-                <StackPanel Orientation="Horizontal" Spacing="4" Margin="-8,0,0,8">
-                    <Button Background="Transparent" BorderThickness="0" Padding="8,2,8,4" Click="OnBackClick" AutomationProperties.Name="Back to Devices">
-                        <TextBlock Text="Devices" Style="{StaticResource TitleTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </Button>
-                    <FontIcon Glyph="&#xE76C;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,4,8,0" />
-                    <TextBlock x:Name="TitleText" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
+                <BreadcrumbBar x:Name="Crumbs" Style="{StaticResource PageBreadcrumbStyle}" ItemClicked="OnCrumbClicked">
+                <BreadcrumbBar.Resources>
+                    <x:Double x:Key="BreadcrumbBarItemThemeFontSize">28</x:Double>
+                    <x:Double x:Key="BreadcrumbBarChevronFontSize">14</x:Double>
+                    <FontWeight x:Key="BreadcrumbBarItemFontWeight">SemiBold</FontWeight>
+                </BreadcrumbBar.Resources>
+                </BreadcrumbBar>
 
-                <TextBlock Text="Device" Style="{StaticResource SectionHeaderStyle}" Margin="0,8,0,8" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}" Margin="0,4,0,4">
+                    <TextBlock Text="Device" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="device" Click="OnHelpClick" AutomationProperties.Name="More about Device" ToolTipService.ToolTip="More about Device" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -54,9 +57,11 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="device" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
 
-                <TextBlock Text="Wake-on-LAN" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Wake-on-LAN" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="network" Click="OnHelpClick" AutomationProperties.Name="More about Wake-on-LAN" ToolTipService.ToolTip="More about Wake-on-LAN" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <StackPanel Padding="16,12,16,12">
@@ -90,9 +95,11 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="network" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
 
-                <TextBlock Text="Connection" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Connection" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="connection" Click="OnHelpClick" AutomationProperties.Name="More about Connection" ToolTipService.ToolTip="More about Connection" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -127,9 +134,11 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="connection" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
 
-                <TextBlock Text="Source input" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Source input" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="source" Click="OnHelpClick" AutomationProperties.Name="More about Source input" ToolTipService.ToolTip="More about Source input" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -182,7 +191,6 @@
                 </Border>
 
                 <Grid Margin="0,8,0,0">
-                    <HyperlinkButton Content="What's this?" Tag="source" Style="{StaticResource HelpLinkStyle}" Margin="-4,0,0,0" VerticalAlignment="Top" Click="OnHelpClick" />
                     <Button HorizontalAlignment="Right" Margin="0,8,0,0" Click="OnRemoveClick">
                         <TextBlock Text="Remove device" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                     </Button>
