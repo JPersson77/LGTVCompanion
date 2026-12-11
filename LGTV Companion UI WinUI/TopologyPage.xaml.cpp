@@ -15,17 +15,6 @@ using namespace winrt::Windows::Foundation;
 using namespace winrt::Microsoft::UI::Xaml;
 using namespace winrt::Microsoft::UI::Xaml::Controls;
 
-namespace
-{
-	bool anyDeviceMatched()
-	{
-		for (auto const& device : AppState::Get().prefs.devices_)
-			if (!device.uniqueDeviceKey.empty())
-				return true;
-		return false;
-	}
-}
-
 namespace winrt::LGTVCompanionUI::implementation
 {
 	TopologyPage::TopologyPage()
@@ -40,7 +29,6 @@ namespace winrt::LGTVCompanionUI::implementation
 		loading_ = true;
 		TopologySwitch().IsOn(prefs.topology_support_);
 		LogonSwitch().IsOn(prefs.topology_keep_on_boot_);
-		LogonSwitch().IsEnabled(prefs.topology_support_);
 		UpdateStatus();
 		loading_ = false;
 	}
@@ -55,14 +43,21 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (devices.empty())
 			StatusText().Text(L"There are no devices yet.");
 		else if (matched == 0)
-			StatusText().Text(L"Not configured.");
+			StatusText().Text(L"Not configured. Run the configuration guide to turn on multi-monitor support.");
 		else
 			StatusText().Text(hstring(std::to_wstring(matched) + L" of " + std::to_wstring(devices.size()) + (devices.size() == 1 ? L" device is" : L" devices are") + L" matched to a display."));
+
+		// Like the Win32 UI: the option can only be turned on once a device is matched to a display,
+		// which the configuration guide does
+		bool matched_any = matched > 0;
+		TopologySwitch().IsEnabled(matched_any);
+		TopologyHint().Visibility(matched_any ? Visibility::Collapsed : Visibility::Visible);
+		LogonSwitch().IsEnabled(matched_any && TopologySwitch().IsOn());
 	}
 
 	void TopologyPage::Commit()
 	{
-		LogonSwitch().IsEnabled(TopologySwitch().IsOn());
+		LogonSwitch().IsEnabled(TopologySwitch().IsEnabled() && TopologySwitch().IsOn());
 		if (loading_)
 			return;
 		AppState& state = AppState::Get();
@@ -81,11 +76,8 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (TopologySwitch().IsOn())
 		{
 			bool allowed = co_await dialogs::ConfirmRepairingAsync(XamlRoot());
-			if (allowed && AppState::Get().prefs.devices_.empty())
-			{
-				co_await dialogs::MessageAsync(XamlRoot(), L"Error", L"Please configure all devices before enabling and configuring this option");
-				allowed = false;
-			}
+			if (allowed && !AppState::Get().AnyDeviceMatched())
+				allowed = false;	// the switch is disabled until then; this is only a safeguard
 			if (!allowed)
 			{
 				loading_ = true;
@@ -93,9 +85,6 @@ namespace winrt::LGTVCompanionUI::implementation
 				loading_ = false;
 				co_return;
 			}
-			// the option does nothing until the devices are matched to displays
-			if (!anyDeviceMatched() && phase_ == Phase::Closed)
-				StartGuide();
 		}
 		Commit();
 	}
@@ -215,12 +204,16 @@ namespace winrt::LGTVCompanionUI::implementation
 		}
 		else if (phase_ == Phase::Finish)
 		{
-			bool changed = false;
+			// Like the Win32 UI, finishing the guide always counts as a change to apply,
+			// also when the same displays were matched again
 			for (auto& device : devices)
-				helpers::Set(device.uniqueDeviceKey, device.uniqueDeviceKeyTemporary, changed);
-			if (changed)
-				state.MarkDirty();
+				device.uniqueDeviceKey = device.uniqueDeviceKeyTemporary;
+			state.EnforceTopologyRule();
+			state.MarkDirty();
 			SetPhase(Phase::Closed);
+			loading_ = true;
+			TopologySwitch().IsOn(state.prefs.topology_support_);
+			loading_ = false;
 			UpdateStatus();
 		}
 	}
@@ -228,9 +221,6 @@ namespace winrt::LGTVCompanionUI::implementation
 	void TopologyPage::OnGuideCancelClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		SetPhase(Phase::Closed);
-		// without a matched device the option cannot work
-		if (!anyDeviceMatched() && TopologySwitch().IsOn())
-			TopologySwitch().IsOn(false);
 	}
 
 	fire_and_forget TopologyPage::OnHelpClick(IInspectable const&, RoutedEventArgs const&)

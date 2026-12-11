@@ -18,6 +18,9 @@
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Support Windows multi-monitor topology" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                                 <TextBlock Text="A device powers off when its display is disabled in Windows, and on when it is enabled. &quot;Always Ready&quot; must be enabled on the TV (2022 models and later)." Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock x:Name="TopologyHint" Visibility="Collapsed" Margin="0,4,0,0"
+                                           Text="Available once a device is matched to a display with the configuration guide below."
+                                           Style="{StaticResource RowDescriptionStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                             </StackPanel>
                             <ToggleSwitch x:Name="TopologySwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnTopologyToggled" />
                         </Grid>

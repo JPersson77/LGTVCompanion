@@ -90,7 +90,6 @@ namespace winrt::LGTVCompanionUI::implementation
 			return;
 		AppState& state = AppState::Get();
 		bool changed = false;
-		int previous_updater = state.prefs.updater_mode_;
 		if (UpdateCombo().SelectedIndex() >= 0)
 			helpers::Set(state.prefs.updater_mode_, UpdateCombo().SelectedIndex(), changed);
 		double timeout = TimeoutBox().Value();
@@ -99,9 +98,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (TimingCombo().SelectedIndex() >= 0)
 			helpers::Set(state.prefs.shutdown_timing_, TimingCombo().SelectedIndex(), changed);
 		if (changed)
-			state.MarkDirty();
-		if (previous_updater == PREFS_UPDATER_OFF && state.prefs.updater_mode_ != PREFS_UPDATER_OFF && state.checkVersion)
-			state.checkVersion();
+			state.MarkDirty();	// turning updates on checks for a new version once applied (MainWindow::ApplyAsync)
 	}
 
 	void GeneralPage::OnSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) { Commit(); }
