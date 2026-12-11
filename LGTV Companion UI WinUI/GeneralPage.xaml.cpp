@@ -24,6 +24,66 @@ namespace winrt::LGTVCompanionUI::implementation
 		Load();
 	}
 
+	// Saves a copy of config.json, the configuration as it was last applied
+	fire_and_forget GeneralPage::OnBackupClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		auto strong = get_strong();
+		AppState& state = AppState::Get();
+		std::wstring config = tools::widen(state.prefs.data_path_) + CONFIG_FILE;
+		if (GetFileAttributes(config.c_str()) == INVALID_FILE_ATTRIBUTES)
+		{
+			co_await dialogs::MessageAsync(XamlRoot(), L"Back up", L"There is no saved configuration yet. Apply your changes first.");
+			co_return;
+		}
+		// the file dialog is modal: open it after the click has returned
+		co_await helpers::ResumeForeground(DispatcherQueue());
+		std::wstring target = helpers::PickConfigurationFile(state.hwnd, true);
+		if (target.empty())
+			co_return;
+		if (!CopyFile(config.c_str(), target.c_str(), FALSE))
+		{
+			co_await dialogs::MessageAsync(XamlRoot(), L"Back up", hstring(L"The configuration could not be saved to " + target + L"."));
+			co_return;
+		}
+		std::wstring text = L"The configuration was saved to " + target + L".";
+		if (state.dirty)
+			text += L"\n\nChanges that are not applied yet are not part of the backup.";
+		co_await dialogs::MessageAsync(XamlRoot(), L"Back up", hstring(text));
+	}
+
+	// Reads a backup into the configuration being edited. Like any other change, it is used once applied.
+	fire_and_forget GeneralPage::OnRestoreClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		auto strong = get_strong();
+		AppState& state = AppState::Get();
+		co_await helpers::ResumeForeground(DispatcherQueue());	// after the click has returned, as above
+		std::wstring source = helpers::PickConfigurationFile(state.hwnd, false);
+		if (source.empty())
+			co_return;
+
+		// Preferences reads a file of the data folder, so the backup is read from a copy there
+		constexpr wchar_t RESTORE_FILE[] = L"config.restore.json";
+		std::wstring copy = tools::widen(state.prefs.data_path_) + RESTORE_FILE;
+		bool copied = CopyFile(source.c_str(), copy.c_str(), FALSE) != FALSE;
+		Preferences restored(RESTORE_FILE);
+		DeleteFile(copy.c_str());
+		if (!copied || !restored.isInitialised() || restored.version_loaded_ == 0)
+		{
+			co_await dialogs::MessageAsync(XamlRoot(), L"Restore", L"This file is not an LGTV Companion configuration, or it could not be read.");
+			co_return;
+		}
+		std::wstring question = L"The settings and the " + std::to_wstring(restored.devices_.size())
+			+ (restored.devices_.size() == 1 ? L" device" : L" devices") + L" of the backup replace the current ones.\n\nNothing is saved until you select Apply.";
+		if (!(co_await dialogs::ConfirmAsync(XamlRoot(), L"Restore configuration", hstring(question), L"Restore", L"Cancel")))
+			co_return;
+		// Apply writes config.json, not the temporary copy the backup was read from
+		restored.setConfigurationFile(CONFIG_FILE);
+		state.prefs = restored;
+		state.EnforceTopologyRule();
+		state.MarkDirty();
+		Load();
+	}
+
 	void GeneralPage::Load()
 	{
 		Preferences& prefs = AppState::Get().prefs;

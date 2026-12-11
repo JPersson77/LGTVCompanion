@@ -6,6 +6,7 @@
 #include <urlmon.h>
 #include <winevt.h>
 #include <nlohmann/json.hpp>
+#include <shobjidl.h>
 
 namespace helpers
 {
@@ -75,6 +76,31 @@ namespace helpers
 		fade_out.InsertKeyFrame(1.0f, 0.0f);
 		fade_out.Duration(150ms);
 		ElementCompositionPreview::SetImplicitHideAnimation(element, fade_out);
+	}
+	std::wstring PickConfigurationFile(HWND owner, bool save)
+	{
+		std::wstring result;
+		winrt::com_ptr<IFileDialog> dialog;
+		if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()))))
+			return result;
+		COMDLG_FILTERSPEC filters[] = { { L"LGTV Companion configuration", L"*.json" }, { L"All files", L"*.*" } };
+		dialog->SetFileTypes(2, filters);
+		dialog->SetDefaultExtension(L"json");
+		DWORD options = 0;
+		dialog->GetOptions(&options);
+		dialog->SetOptions(options | FOS_FORCEFILESYSTEM | (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+		if (save)
+			dialog->SetFileName(L"LGTV Companion configuration.json");
+		if (FAILED(dialog->Show(owner)))
+			return result;
+		winrt::com_ptr<IShellItem> item;
+		PWSTR path = nullptr;
+		if (SUCCEEDED(dialog->GetResult(item.put())) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path)
+		{
+			result = path;
+			CoTaskMemFree(path);
+		}
+		return result;
 	}
 	std::wstring WindowTitle()
 	{

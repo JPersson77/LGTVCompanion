@@ -45,6 +45,9 @@ namespace helpers
 	// Fades and slides an element in when it becomes visible, and fades it out when it is hidden
 	void AnimateVisibility(winrt::Microsoft::UI::Xaml::UIElement const& element);
 
+	// Asks for a configuration file to save to (save) or to read from. Returns its path, or empty.
+	std::wstring PickConfigurationFile(HWND owner, bool save);
+
 	std::wstring WindowTitle();				// "LGTV Companion v5.7.0", other processes find the UI by it
 	std::wstring ExeFolder();				// with trailing backslash
 	// The folder of the daemon and the updater, with trailing backslash: the folder of this
