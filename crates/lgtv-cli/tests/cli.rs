@@ -77,19 +77,19 @@ fn config_errors() {
 #[test]
 fn device_selection() {
     assert_eq!(
-        cli(&["-mute"]),
+        cli(&["-button", "INFO"]),
         format!("{{\"Device1\":{NOT_IMPLEMENTED},\"Device2\":{NO_KEY}}}\n")
     );
     assert_eq!(
-        cli(&["-mute", "oled42c2"]),
+        cli(&["-button", "INFO", "oled42c2"]),
         format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
     );
     assert_eq!(
-        cli(&["-mute", "DEVICE2"]),
+        cli(&["-button", "INFO", "DEVICE2"]),
         format!("{{\"Device2\":{NO_KEY}}}\n")
     );
     assert_eq!(
-        cli(&["-mute", "NoSuchTV"]),
+        cli(&["-button", "INFO", "NoSuchTV"]),
         "{\"error\":\"Mo matching devices.\"}\n"
     );
 }
@@ -108,9 +108,18 @@ fn poweron_without_pairing_key_sends_nothing() {
 }
 
 #[test]
+fn requests_without_pairing_key_send_nothing() {
+    // fails at once, before connecting (as C++ SendRequest()); needs no network
+    assert_eq!(
+        cli(&["-volume", "10", "Device2", "-start_app", "x", "Bedroom"]),
+        format!("{{\"Device2\":{NO_KEY}}}\n{{\"Device2\":{NO_KEY}}}\n")
+    );
+}
+
+#[test]
 fn several_commands_one_line_each() {
     assert_eq!(
-        cli(&["-foo", "-volume", "-mute", "Device1"]),
+        cli(&["-foo", "-volume", "-button", "INFO", "Device1"]),
         format!(
             "{{\"command\":\"foo\",\"error\":\"Invalid command.\"}}\n\
              {{\"command\":\"volume\",\"error\":\"Missing argument.\"}}\n\
@@ -122,12 +131,12 @@ fn several_commands_one_line_each() {
 #[test]
 fn friendly_output() {
     assert_eq!(
-        cli(&["-of", "-mute", "Device1"]),
+        cli(&["-of", "-button", "INFO", "Device1"]),
         "{\n    \"Device1\": {\n        \"error\": \"Not implemented yet.\"\n    }\n}\n"
     );
     // -od switches back
     assert_eq!(
-        cli(&["-of", "-od", "-mute", "Device1"]),
+        cli(&["-of", "-od", "-button", "INFO", "Device1"]),
         format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
     );
 }
@@ -135,7 +144,7 @@ fn friendly_output() {
 #[test]
 fn key_output() {
     assert_eq!(
-        cli(&["-ok", "error", "-mute"]),
+        cli(&["-ok", "error", "-button", "INFO"]),
         "\"Not implemented yet.\"\n\"No pairing key. Check the device configuration in LGTV Companion UI\"\n"
     );
 }

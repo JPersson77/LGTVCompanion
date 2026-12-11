@@ -47,3 +47,9 @@ OLED CX, TLS; nothing to redact, only the `id`s replaced):
   `turnOnScreen`; they carry the new state.
 - `screen_off_not_active.json`, `screen_on_not_screen_off.json`: the `"error"`
   replies when the screen is already off / already on.
+
+## M6 (plain requests)
+
+`tests/request.rs` reuses `screen_off_done.json` (a response) and
+`screen_off_not_active.json` (an error reply): how a reply is printed does not depend
+on the request.

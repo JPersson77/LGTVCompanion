@@ -12,7 +12,7 @@
 
 use crate::config::Device;
 use crate::lg_api::{LG_URI_GETPOWERSTATE, LG_URI_POWEROFF, LG_URI_SCREENOFF, LG_URI_SCREENON};
-use crate::pairing;
+use crate::session::{self, Attempt, AttemptError, Outcome, QUICK_RETRY, open};
 use crate::ssap::{SsapClient, SsapError, Timeouts};
 use crate::wol::{self, PacketSender, UdpSender};
 use serde_json::{Value, json};
@@ -34,19 +34,12 @@ pub const POWER_OFF_CONNECT_TIMEOUT: Duration = Duration::from_millis(1000);
 /// Wait before retrying when the last attempt started less than this long ago.
 // Port of: web_os_client.cpp TIMER_RETRY_WAIT
 pub const RETRY_WAIT: Duration = Duration::from_millis(2000);
-/// Wait before retrying when the last attempt took longer than `RETRY_WAIT`, or
-/// after a lost connection.
-// Port of: web_os_client.cpp onError() (expires_after 50 ms)
-const QUICK_RETRY: Duration = Duration::from_millis(50);
 /// Wait between two `getPowerState` polls.
 // Port of: web_os_client.cpp TIMER_POWER_POLL_WAIT
 pub const POWER_POLL_WAIT: Duration = Duration::from_millis(1000);
 /// `-poweron` stops this long after `PowerOnTimeOut` at the latest (plan.md M5
 /// decision: one deadline, like the C++ CLI's `power_on_timeout_ + 1`).
 const DEADLINE_EXTRA: Duration = Duration::from_secs(1);
-/// Off and blank: attempts in all (the first plus two retries).
-// Port of: web_os_client.cpp onError() (`retry_count_ < 2`)
-const OFF_ATTEMPTS: usize = 3;
 
 /// An SSAP request without payload, e.g. `getPowerState`.
 fn request(uri: &str) -> Value {
@@ -147,38 +140,9 @@ pub async fn power_on_connected(
     }
 }
 
-/// Why one attempt (connect, register, work) ended without a result.
-#[derive(Debug)]
-pub(crate) enum AttemptError {
-    /// The TV answered the register with something else than "registered".
-    InvalidKey,
-    /// No connection, or it broke before the TV answered the register.
-    Connecting(SsapError),
-    /// The connection broke afterwards.
-    Lost(SsapError),
-}
-
 /// One power-on attempt. The real one is [`TvAttempt`]; tests use a fake.
 pub(crate) trait PowerOnAttempt {
     async fn attempt(&mut self) -> Result<OnConnection, AttemptError>;
-}
-
-/// Connect to `device` and register with its stored key.
-///
-/// Port of: web_os_client.cpp run() … onWinsockHandshake(), onRead() (`registered`;
-/// the service counts as connected from its first read on)
-async fn open(device: &Device, timeouts: Timeouts) -> Result<SsapClient, AttemptError> {
-    let mut client = SsapClient::connect_device(device, timeouts)
-        .await
-        .map_err(AttemptError::Connecting)?;
-    match pairing::register_existing(&mut client, &device.session_key).await {
-        Ok(true) => Ok(client),
-        Ok(false) => {
-            client.close().await;
-            Err(AttemptError::InvalidKey)
-        }
-        Err(error) => Err(AttemptError::Connecting(error)),
-    }
 }
 
 /// The real power-on attempt: connect, register, [`power_on_connected`].
@@ -347,29 +311,17 @@ pub async fn off_connected(
     Ok(OffReply { acted: true, frame })
 }
 
-/// How `-poweroff` / `-screenoff` ended.
-#[derive(Debug)]
-pub enum OffOutcome {
-    Reply(OffReply),
-    InvalidKey,
-    /// No connection at all: the TV is off without Always Ready, unplugged, or the
-    /// IP is wrong.
-    Unreachable,
-    /// Connected, but then something failed.
-    Failed(SsapError),
-}
-
-/// One off/blank attempt. The real one is [`TvOffAttempt`]; tests use a fake.
-pub(crate) trait OffAttempt {
-    async fn attempt(&mut self) -> Result<OffReply, AttemptError>;
-}
+/// How `-poweroff` / `-screenoff` ended (`Done` carries the [`OffReply`]).
+pub type OffOutcome = Outcome<OffReply>;
 
 struct TvOffAttempt<'a> {
     device: &'a Device,
     action: OffAction,
 }
 
-impl OffAttempt for TvOffAttempt<'_> {
+impl Attempt for TvOffAttempt<'_> {
+    type Output = OffReply;
+
     async fn attempt(&mut self) -> Result<OffReply, AttemptError> {
         let timeouts = match self.action {
             OffAction::PowerOff => Timeouts {
@@ -391,32 +343,7 @@ impl OffAttempt for TvOffAttempt<'_> {
 
 /// `-poweroff` / `-screenoff` for `device`: up to three attempts, 50 ms apart.
 pub async fn power_off(device: &Device, action: OffAction) -> OffOutcome {
-    off_with(&mut TvOffAttempt { device, action }).await
-}
-
-/// Port of: web_os_client.cpp onError() (WORK_POWER_OFF / WORK_BLANK_SCREEN:
-/// `retry_count_ < 2`, 50 ms)
-async fn off_with(attempt: &mut impl OffAttempt) -> OffOutcome {
-    let mut last_error = None;
-    for number in 0..OFF_ATTEMPTS {
-        if number > 0 {
-            sleep(QUICK_RETRY).await;
-        }
-        match attempt.attempt().await {
-            Ok(reply) => return OffOutcome::Reply(reply),
-            Err(AttemptError::InvalidKey) => return OffOutcome::InvalidKey,
-            Err(error) => last_error = Some(error),
-        }
-    }
-    match last_error {
-        Some(AttemptError::Connecting(SsapError::Connect(_) | SsapError::ConnectTimeout)) => {
-            OffOutcome::Unreachable
-        }
-        Some(AttemptError::Connecting(error) | AttemptError::Lost(error)) => {
-            OffOutcome::Failed(error)
-        }
-        Some(AttemptError::InvalidKey) | None => unreachable!("handled in the loop"),
-    }
+    session::with_retries(&mut TvOffAttempt { device, action }).await
 }
 
 #[cfg(test)]
@@ -457,12 +384,6 @@ mod tests {
 
     impl PowerOnAttempt for FakeAttempt<OnConnection> {
         async fn attempt(&mut self) -> Result<OnConnection, AttemptError> {
-            self.next().await
-        }
-    }
-
-    impl OffAttempt for FakeAttempt<OffReply> {
-        async fn attempt(&mut self) -> Result<OffReply, AttemptError> {
             self.next().await
         }
     }
@@ -597,62 +518,6 @@ mod tests {
         )
         .await;
         assert_eq!(outcome, PowerOnOutcome::Failed);
-        assert_eq!(attempt.attempts, [0]);
-    }
-
-    fn off_reply() -> Result<OffReply, AttemptError> {
-        Ok(OffReply {
-            acted: true,
-            frame: json!({"type": "response"}),
-        })
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn off_tries_three_times_50_ms_apart() {
-        let mut attempt = FakeAttempt::<OffReply>::new(vec![
-            (
-                1000,
-                Err(AttemptError::Connecting(SsapError::ConnectTimeout)),
-            ),
-            (
-                1000,
-                Err(AttemptError::Connecting(SsapError::ConnectTimeout)),
-            ),
-            (
-                1000,
-                Err(AttemptError::Connecting(SsapError::ConnectTimeout)),
-            ),
-        ]);
-        assert!(matches!(
-            off_with(&mut attempt).await,
-            OffOutcome::Unreachable
-        ));
-        assert_eq!(attempt.attempts, [0, 1050, 2100]);
-
-        let mut attempt = FakeAttempt::new(vec![(0, Err(refused())), (0, off_reply())]);
-        assert!(matches!(off_with(&mut attempt).await, OffOutcome::Reply(_)));
-        assert_eq!(attempt.attempts, [0, 50]);
-    }
-
-    /// Connected (or TLS answered) but failed: an error with the reason, not "off".
-    #[tokio::test(start_paused = true)]
-    async fn off_failures_after_connecting_keep_their_reason() {
-        let mut attempt = FakeAttempt::<OffReply>::new(vec![
-            (0, Err(refused())),
-            (0, Err(refused())),
-            (0, Err(AttemptError::Lost(SsapError::ReplyTimeout))),
-        ]);
-        let outcome = off_with(&mut attempt).await;
-        assert!(matches!(
-            outcome,
-            OffOutcome::Failed(SsapError::ReplyTimeout)
-        ));
-
-        let mut attempt = FakeAttempt::<OffReply>::new(vec![(0, Err(AttemptError::InvalidKey))]);
-        assert!(matches!(
-            off_with(&mut attempt).await,
-            OffOutcome::InvalidKey
-        ));
         assert_eq!(attempt.attempts, [0]);
     }
 

@@ -11,6 +11,7 @@ use lgtv_core::config::{Config, Device};
 use lgtv_core::discovery::{self, FoundTv};
 use lgtv_core::pairing::{self, PairReport};
 use lgtv_core::power::{self, OffAction, OffOutcome, PowerOnOutcome};
+use lgtv_core::session::{self, Outcome};
 use lgtv_core::setup::{self, AddError, AddOutcome, AddRequest};
 use lgtv_core::ssap::Timeouts;
 use serde_json::{Map, Value, json};
@@ -52,15 +53,19 @@ impl<'a> DirectExecutor<'a> {
         // order in which the devices finish.
         let mut response = Map::new();
         match command {
-            Command::PowerOn | Command::PowerOff | Command::ScreenOff => {
+            Command::PowerOn | Command::PowerOff | Command::ScreenOff | Command::Request { .. } => {
                 // PORT-NOTE: C++ CLI handles the devices one after the other (and, for
                 // power-on, because `bTerminateThread` is never reset, only the first
                 // one gets magic packets). Like the service, all selected devices run
-                // at once (plan.md decisions 2026-12-09, M5).
+                // at once (plan.md decisions 2026-12-09, M5, M6).
                 let job = match command {
-                    Command::PowerOn => PowerJob::On(power_on_timeout(self.config)),
-                    Command::PowerOff => PowerJob::Off(OffAction::PowerOff),
-                    _ => PowerJob::Off(OffAction::ScreenOff),
+                    Command::PowerOn => TvJob::PowerOn(power_on_timeout(self.config)),
+                    Command::PowerOff => TvJob::Off(OffAction::PowerOff),
+                    Command::ScreenOff => TvJob::Off(OffAction::ScreenOff),
+                    Command::Request { uri, payload } => {
+                        TvJob::Request(session::request_message(uri, payload.as_ref()))
+                    }
+                    _ => unreachable!("matched above"),
                 };
                 // A JoinSet is a group of tasks running side by side on the runtime,
                 // like a list of std::future you wait on in completion order.
@@ -69,16 +74,18 @@ impl<'a> DirectExecutor<'a> {
                     // Each task gets its own copy of the device: a spawned task may
                     // outlive this function, so it can't borrow from `self`.
                     let device = device.clone();
+                    let job = job.clone();
                     tasks.spawn(async move {
                         let result = match job {
-                            PowerJob::On(timeout) => power_on(&device, timeout).await,
-                            PowerJob::Off(action) => power_off(&device, action).await,
+                            TvJob::PowerOn(timeout) => power_on(&device, timeout).await,
+                            TvJob::Off(action) => power_off(&device, action).await,
+                            TvJob::Request(message) => request(&device, &message).await,
                         };
                         (device.id, result)
                     });
                 }
                 while let Some(joined) = tasks.join_next().await {
-                    let (id, result) = joined.expect("power task panicked");
+                    let (id, result) = joined.expect("device task panicked");
                     response.insert(id, result);
                 }
             }
@@ -250,13 +257,15 @@ fn power_on_result(outcome: PowerOnOutcome, timeout: Duration) -> Value {
     }
 }
 
-/// Which power command a device task runs (copied into each task).
-#[derive(Clone, Copy)]
-enum PowerJob {
+/// What a device task does (each task gets its own copy).
+#[derive(Clone)]
+enum TvJob {
     /// `-poweron` / `-screenon`, with `PowerOnTimeOut`.
-    On(Duration),
+    PowerOn(Duration),
     /// `-poweroff` / `-screenoff`.
     Off(OffAction),
+    /// A plain SSAP request (`-request`, `-start_app`, `-volume`, …): the message.
+    Request(Value),
 }
 
 /// `-poweroff` / `-screenoff` for one device.
@@ -271,12 +280,36 @@ async fn power_off(device: &Device, action: OffAction) -> Value {
 /// the request, or the getPowerState reply when nothing had to be done.
 fn off_result(outcome: OffOutcome) -> Value {
     match outcome {
-        OffOutcome::Reply(reply) => reply_result(&reply.frame),
-        OffOutcome::InvalidKey => json!({ "error": "Invalid pairing key." }),
-        OffOutcome::Unreachable => {
+        Outcome::Done(reply) => reply_result(&reply.frame),
+        other => failure_result(other),
+    }
+}
+
+/// A plain request to one device (`-request`, `-start_app`, `-volume`, …).
+async fn request(device: &Device, message: &Value) -> Value {
+    if let Some(error) = missing_key_error(device) {
+        return error;
+    }
+    request_result(session::request(device, message).await)
+}
+
+/// What a plain request prints: the TV's reply as C++ `SendRequest()` prints it.
+fn request_result(outcome: Outcome<Value>) -> Value {
+    match outcome {
+        Outcome::Done(frame) => reply_result(&frame),
+        other => failure_result(other),
+    }
+}
+
+/// The output when a TV job didn't get a reply (plan.md decisions M5, M6).
+fn failure_result<T>(outcome: Outcome<T>) -> Value {
+    match outcome {
+        Outcome::Done(_) => unreachable!("only called for failures"),
+        Outcome::InvalidKey => json!({ "error": "Invalid pairing key." }),
+        Outcome::Unreachable => {
             json!({ "error": "The device did not answer; it is probably off." })
         }
-        OffOutcome::Failed(error) => json!({ "error": error.to_string() }),
+        Outcome::Failed(error) => json!({ "error": error.to_string() }),
     }
 }
 
@@ -411,9 +444,8 @@ mod tests {
     #[test]
     fn off_results() {
         use lgtv_core::power::OffReply;
-        let reply = |frame: Value| {
-            off_result(OffOutcome::Reply(OffReply { acted: true, frame })).to_string()
-        };
+        let reply =
+            |frame: Value| off_result(Outcome::Done(OffReply { acted: true, frame })).to_string();
         assert_eq!(
             reply(json!({"type": "response", "id": "x", "payload": {"returnValue": true}})),
             r#"{"payload":{"returnValue":true}}"#
@@ -431,11 +463,11 @@ mod tests {
             r#"{"error":"Invalid response from device."}"#
         );
         assert_eq!(
-            off_result(OffOutcome::Unreachable).to_string(),
+            off_result(Outcome::Unreachable).to_string(),
             r#"{"error":"The device did not answer; it is probably off."}"#
         );
         assert_eq!(
-            off_result(OffOutcome::Failed(lgtv_core::ssap::SsapError::ReplyTimeout)).to_string(),
+            off_result(Outcome::Failed(lgtv_core::ssap::SsapError::ReplyTimeout)).to_string(),
             r#"{"error":"No response from the device."}"#
         );
     }

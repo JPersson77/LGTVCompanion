@@ -9,6 +9,7 @@ pub mod lg_api;
 pub mod pairing;
 pub mod paths;
 pub mod power;
+pub mod session;
 pub mod setup;
 pub mod ssap;
 pub mod tls;
