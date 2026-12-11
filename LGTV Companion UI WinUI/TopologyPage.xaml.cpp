@@ -137,6 +137,12 @@ namespace winrt::LGTVCompanionUI::implementation
 		HWND hwnd = AppState::Get().hwnd;
 		if (!hwnd || index >= displays_.size())
 			return;
+		AppState& state = AppState::Get();
+		if (!state.hasPlacementBeforeGuide)
+		{
+			state.placementBeforeGuide.length = sizeof(WINDOWPLACEMENT);
+			state.hasPlacementBeforeGuide = GetWindowPlacement(hwnd, &state.placementBeforeGuide) != FALSE;
+		}
 		if (IsZoomed(hwnd))
 			ShowWindow(hwnd, SW_RESTORE);
 		RECT window{};

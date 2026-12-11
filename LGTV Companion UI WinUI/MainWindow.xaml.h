@@ -18,6 +18,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		void Navigate(std::wstring const& page, int parameter, bool reload = false);
 		void ReloadCurrentPage();
 		void UpdateChangesBar();
+		void SaveWindowState();
 		Windows::Foundation::IAsyncOperation<bool> ApplyAsync();
 		fire_and_forget CheckVersionAsync();
 		fire_and_forget OnClosing(Microsoft::UI::Windowing::AppWindow const&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const&);
