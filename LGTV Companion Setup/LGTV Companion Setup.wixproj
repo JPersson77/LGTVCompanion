@@ -8,7 +8,7 @@
   </PropertyGroup>
   <PropertyGroup>
     <OutputName>$(MSBuildProjectName) $(Platform)</OutputName>
-    <DefineConstants>$(DefineConstants);WinUIDir=$(MSBuildProjectDirectory)\..\$(Platform)\$(Configuration)\LGTV Companion UI WinUI\</DefineConstants>
+    <DefineConstants>$(DefineConstants);WinUIDir=$(MSBuildProjectDirectory)\..\$(Platform)\$(Configuration)\LGTV Companion UI WinUI\;LauncherDir=$(MSBuildProjectDirectory)\..\$(Platform)\$(Configuration)\LGTV Companion Launcher\</DefineConstants>
   </PropertyGroup>
   <PropertyGroup>
     <!--ICE03: a few language resources (.mui) of the Windows App Runtime carry a language id that Windows Installer does not know-->
@@ -35,12 +35,15 @@
     <ProjectReference Include="..\LGTV Companion User\LGTV Companion User.vcxproj" />
     <!--The configuration UI. Referenced so that it is built first. Its files are taken from its output folder (WinUIDir), see Product.wxs-->
     <ProjectReference Include="..\LGTV Companion UI WinUI\LGTV Companion UI WinUI.vcxproj" />
+    <!--LGTV Companion.exe in the install folder, which starts the UI. Its file is taken from LauncherDir.-->
+    <ProjectReference Include="..\LGTV Companion Launcher\LGTV Companion Launcher.vcxproj" />
   </ItemGroup>
   <!--WiX stops with WIX0001 (Sequence contains more than one matching element) when it turns the outputs
       of the WinUI project into bind paths and variables. They are not needed: leave them out.-->
   <Target Name="IgnoreWinUIProjectOutputs" BeforeTargets="_ConvertResolvedProjectReferencesIntoWixConstructs">
     <ItemGroup>
       <_WixResolvedProjectReference Remove="@(_WixResolvedProjectReference)" Condition="$([System.String]::new('%(_WixResolvedProjectReference.MSBuildSourceProjectFile)').Contains('LGTV Companion UI WinUI'))" />
+      <_WixResolvedProjectReference Remove="@(_WixResolvedProjectReference)" Condition="$([System.String]::new('%(_WixResolvedProjectReference.MSBuildSourceProjectFile)').Contains('LGTV Companion Launcher'))" />
     </ItemGroup>
   </Target>
   <ItemGroup>
