@@ -148,12 +148,9 @@ pub async fn enable_wake_on_lan(client: &mut SsapClient) -> bool {
     if reply["type"] != "response" || payload["returnValue"] != true {
         return false;
     }
-    // "com.webos.service.apiadapter-1234" → "1234" (C++: text after the first '-')
     let Some(alert_id) = payload["alertId"]
         .as_str()
-        .and_then(|id| id.split_once('-'))
-        .map(|(_, rest)| rest)
-        .filter(|rest| !rest.is_empty())
+        .and_then(crate::session::alert_number)
     else {
         return false;
     };

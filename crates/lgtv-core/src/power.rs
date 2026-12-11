@@ -232,6 +232,8 @@ async fn keep_trying(
             Ok(OnConnection::Aborted) => return PowerOnOutcome::Failed,
             // Console.cpp PowerOnDevice(): "Invalid pairing key." at once
             Err(AttemptError::InvalidKey) => return PowerOnOutcome::InvalidKey,
+            // Not produced by power-on attempts (luna only); ends at once if it were.
+            Err(AttemptError::Final(_)) => return PowerOnOutcome::Failed,
             // SOCKET_CONNECTING branch
             Err(AttemptError::Connecting(_)) => {
                 if start.elapsed().as_secs() >= timeout_secs || retry_count >= max_retries {

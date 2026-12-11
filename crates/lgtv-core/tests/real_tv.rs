@@ -406,3 +406,70 @@ async fn capture_power_toggle() {
     }
     watch(&ip, start, Duration::from_secs(25)).await;
 }
+
+/// M7: the createAlert and closeAlert replies of a luna call, without changing
+/// anything: sets the picture backlight to the value it already has. Also tries a
+/// closeAlert for an alert that doesn't exist (the error case).
+#[tokio::test]
+#[ignore]
+async fn capture_luna_alert() {
+    use lgtv_core::lg_api::{JSON_LUNA_CLOSE_ALERT, LG_LUNA_SET_SYSTEM_SETT};
+    use lgtv_core::session::{alert_number, luna_message};
+    use serde_json::json;
+    let ip = tv_ip();
+    let mut client = paired_client(&ip, Duration::from_secs(3))
+        .await
+        .expect("TV is on and accepts LGTV_KEY");
+    let get = json!({"type": "request", "uri": "ssap://settings/getSystemSettings",
+                     "payload": {"category": "picture", "keys": ["backlight"]}});
+    let reply = client.request(get).await.unwrap();
+    println!("getSystemSettings: {reply}");
+    let backlight = reply["payload"]["settings"]["backlight"].clone();
+    assert!(!backlight.is_null(), "backlight not reported");
+
+    let params = json!({"category": "picture", "settings": {"backlight": backlight}});
+    let create = client
+        .request(luna_message(LG_LUNA_SET_SYSTEM_SETT, &params))
+        .await
+        .unwrap();
+    println!("createAlert: {create}");
+    let number = alert_number(create["payload"]["alertId"].as_str().unwrap()).unwrap();
+    let close: serde_json::Value =
+        serde_json::from_str(&JSON_LUNA_CLOSE_ALERT.replace("#ARG#", number)).unwrap();
+    println!(
+        "closeAlert: {}",
+        client.request(close.clone()).await.unwrap()
+    );
+    // the same alert again: it no longer exists
+    println!("closeAlert again: {}", client.request(close).await.unwrap());
+    client.close().await;
+}
+
+/// M7: which setting keys `getSystemSettings` can read (full replies), to check luna
+/// commands by reading the setting back. Read-only.
+#[tokio::test]
+#[ignore]
+async fn capture_setting_reads() {
+    use serde_json::json;
+    let ip = tv_ip();
+    let mut client = paired_client(&ip, Duration::from_secs(3))
+        .await
+        .expect("TV is on and accepts LGTV_KEY");
+    let reads = [
+        json!({"category": "picture", "keys": ["pictureMode"]}),
+        json!({"keys": ["pictureMode"]}),
+        json!({"category": "picture", "keys": ["backlight", "contrast"]}),
+        json!({"category": "other", "keys": ["gameMode"]}),
+        json!({"category": "other", "keys": ["uhdDeepColor"]}),
+        json!({"category": "other", "keys": ["uhdDeepColorHDMI1"]}),
+    ];
+    for payload in reads {
+        let request = json!({"type": "request", "uri": "ssap://settings/getSystemSettings",
+                             "payload": payload});
+        match client.request(request).await {
+            Ok(reply) => println!("{payload}\n  -> {reply}"),
+            Err(error) => println!("{payload}\n  -> error: {error}"),
+        }
+    }
+    client.close().await;
+}

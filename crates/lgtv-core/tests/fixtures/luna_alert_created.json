@@ -1,1 +1,1 @@
-{"type":"response","id":"ID","payload":{"returnValue":true,"alertId":"com.webos.service.apiadapter-1700000000000"}}
+{"type":"response","id":"ID","payload":{"alertId":"com.webos.service.apiadapter.pub-1700000000000","returnValue":true}}

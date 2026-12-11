@@ -11,7 +11,7 @@ use lgtv_core::config::{Config, Device};
 use lgtv_core::discovery::{self, FoundTv};
 use lgtv_core::pairing::{self, PairReport};
 use lgtv_core::power::{self, OffAction, OffOutcome, PowerOnOutcome};
-use lgtv_core::session::{self, Outcome};
+use lgtv_core::session::{self, LunaResult, Outcome};
 use lgtv_core::setup::{self, AddError, AddOutcome, AddRequest};
 use lgtv_core::ssap::Timeouts;
 use serde_json::{Map, Value, json};
@@ -53,11 +53,19 @@ impl<'a> DirectExecutor<'a> {
         // order in which the devices finish.
         let mut response = Map::new();
         match command {
-            Command::PowerOn | Command::PowerOff | Command::ScreenOff | Command::Request { .. } => {
+            Command::PowerOn
+            | Command::PowerOff
+            | Command::ScreenOff
+            | Command::Request { .. }
+            | Command::LunaSetSystemSetting { .. }
+            | Command::LunaSetSystemSettings { .. }
+            | Command::LunaSetDeviceInfo { .. }
+            | Command::Luna { .. }
+            | Command::Sequence(_) => {
                 // PORT-NOTE: C++ CLI handles the devices one after the other (and, for
                 // power-on, because `bTerminateThread` is never reset, only the first
                 // one gets magic packets). Like the service, all selected devices run
-                // at once (plan.md decisions 2026-12-09, M5, M6).
+                // at once (plan.md decisions 2026-12-09, M5, M6, M7).
                 let job = match command {
                     Command::PowerOn => TvJob::PowerOn(power_on_timeout(self.config)),
                     Command::PowerOff => TvJob::Off(OffAction::PowerOff),
@@ -65,7 +73,19 @@ impl<'a> DirectExecutor<'a> {
                     Command::Request { uri, payload } => {
                         TvJob::Request(session::request_message(uri, payload.as_ref()))
                     }
-                    _ => unreachable!("matched above"),
+                    // -set_curvature: its steps run on one connection (plan.md decision M7)
+                    Command::Sequence(steps) => TvJob::Luna(
+                        steps
+                            .iter()
+                            .map(|step| {
+                                session::luna_command_message(step)
+                                    .expect("sequence steps are luna commands")
+                            })
+                            .collect(),
+                    ),
+                    luna => TvJob::Luna(vec![
+                        session::luna_command_message(luna).expect("matched above"),
+                    ]),
                 };
                 // A JoinSet is a group of tasks running side by side on the runtime,
                 // like a list of std::future you wait on in completion order.
@@ -80,6 +100,7 @@ impl<'a> DirectExecutor<'a> {
                             TvJob::PowerOn(timeout) => power_on(&device, timeout).await,
                             TvJob::Off(action) => power_off(&device, action).await,
                             TvJob::Request(message) => request(&device, &message).await,
+                            TvJob::Luna(messages) => luna(&device, &messages).await,
                         };
                         (device.id, result)
                     });
@@ -266,6 +287,9 @@ enum TvJob {
     Off(OffAction),
     /// A plain SSAP request (`-request`, `-start_app`, `-volume`, …): the message.
     Request(Value),
+    /// Luna calls (settings, `-set_input_type`, …): the createAlert requests, run in
+    /// order (several only for `-set_curvature`).
+    Luna(Vec<Value>),
 }
 
 /// `-poweroff` / `-screenoff` for one device.
@@ -300,6 +324,31 @@ fn request_result(outcome: Outcome<Value>) -> Value {
         other => failure_result(other),
     }
 }
+
+/// A luna command for one device.
+async fn luna(device: &Device, messages: &[Value]) -> Value {
+    if let Some(error) = missing_key_error(device) {
+        return error;
+    }
+    luna_output(session::luna(device, messages).await)
+}
+
+/// What a luna command prints. The TV never reports the luna call's own result.
+///
+/// Port of: Console.cpp SendRequest() (luna path output)
+// PORT-NOTE: C++ prints {"info":"Cannot relay luna response."}, which users read as a
+// failure; new text, same key (plan.md decision M7).
+fn luna_output(outcome: Outcome<LunaResult>) -> Value {
+    match outcome {
+        Outcome::Done(LunaResult::Sent) => json!({ "info": LUNA_SENT }),
+        Outcome::Done(LunaResult::InvalidAlertId) => json!({ "error": "Invalid LUNA response." }),
+        Outcome::Done(LunaResult::Refused(frame)) => reply_result(&frame),
+        other => failure_result(other),
+    }
+}
+
+/// Printed after a luna command (plan.md decision M7).
+const LUNA_SENT: &str = "Command sent. The TV does not report back for this type of command, so check the result on the TV.";
 
 /// The output when a TV job didn't get a reply (plan.md decisions M5, M6).
 fn failure_result<T>(outcome: Outcome<T>) -> Value {
@@ -469,6 +518,27 @@ mod tests {
         assert_eq!(
             off_result(Outcome::Failed(lgtv_core::ssap::SsapError::ReplyTimeout)).to_string(),
             r#"{"error":"No response from the device."}"#
+        );
+    }
+
+    #[test]
+    fn luna_results() {
+        assert_eq!(
+            luna_output(Outcome::Done(LunaResult::Sent)).to_string(),
+            r#"{"info":"Command sent. The TV does not report back for this type of command, so check the result on the TV."}"#
+        );
+        assert_eq!(
+            luna_output(Outcome::Done(LunaResult::InvalidAlertId)).to_string(),
+            r#"{"error":"Invalid LUNA response."}"#
+        );
+        let refused = json!({"type": "error", "error": "500 Application error"});
+        assert_eq!(
+            luna_output(Outcome::Done(LunaResult::Refused(refused))).to_string(),
+            r#"{"error":"500 Application error"}"#
+        );
+        assert_eq!(
+            luna_output(Outcome::InvalidKey).to_string(),
+            r#"{"error":"Invalid pairing key."}"#
         );
     }
 

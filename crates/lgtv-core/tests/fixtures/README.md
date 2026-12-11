@@ -13,8 +13,8 @@ redacted):
 - `registered_new_key.json`: after accepting the prompt (key replaced by a dummy).
 
 Still **hand-written** (from the C++ code `web_os_client.cpp` `onRead()`), to be
-replaced by captures: `registered_stored_key.json`, `register_rejected.json`,
-`luna_alert_created.json`, `luna_alert_closed.json`.
+replaced by captures: `registered_stored_key.json`, `register_rejected.json`. (`luna_alert_created.json` and
+`luna_alert_closed.json` were captured in M7, see below.)
 
 ## M4 (device setup)
 Captured from a real TV (2026-12-11, `capture_ssdp_and_description`,
@@ -53,3 +53,12 @@ OLED CX, TLS; nothing to redact, only the `id`s replaced):
 `tests/request.rs` reuses `screen_off_done.json` (a response) and
 `screen_off_not_active.json` (an error reply): how a reply is printed does not depend
 on the request.
+
+## M7 (luna)
+
+Captured from a real TV (2026-12-11, `capture_luna_alert`, OLED CX, sets the backlight
+to its current value): `luna_alert_created.json` (alert number replaced by a dummy;
+note the real ID is `com.webos.service.apiadapter.pub-<n>`, while C++ closes
+`com.webos.service.apiadapter-<n>`), `luna_alert_closed.json` (unchanged). The TV
+answers `closeAlert` with `returnValue: true` even for an alert that no longer
+exists. `luna_close_refused.json` is hand-written (an error reply).

@@ -169,8 +169,9 @@ fn settings_validation() {
         "{\"ValidArgs\":\"low medium high1 high2\",\"command\":\"gamma\",\"error\":\"Invalid argument.\"}\n"
     );
     assert_eq!(
-        cli(&["-backlight", "50", "Device1"]),
-        format!("{{\"Device1\":{NOT_IMPLEMENTED}}}\n")
+        // valid: reaches the device (Device2 has no key, so no network is needed)
+        cli(&["-backlight", "50", "Device2"]),
+        format!("{{\"Device2\":{NO_KEY}}}\n")
     );
 }
 
