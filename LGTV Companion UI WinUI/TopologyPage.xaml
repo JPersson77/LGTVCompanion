@@ -6,7 +6,10 @@
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
             <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-                <TextBlock Text="Multi-monitor" Style="{StaticResource PageTitleStyle}" />
+                <StackPanel Style="{StaticResource PageTitlePanelStyle}">
+                    <TextBlock Text="Multi-monitor" Style="{StaticResource PageTitleTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Click="OnHelpClick" AutomationProperties.Name="More about Multi-monitor" ToolTipService.ToolTip="More about Multi-monitor" />
+                </StackPanel>
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -20,7 +23,7 @@
                                 <TextBlock Text="A device powers off when its display is disabled in Windows, and on when it is enabled. &quot;Always Ready&quot; must be enabled on the TV (2022 models and later)." Style="{StaticResource RowDescriptionStyle}" />
                                 <TextBlock x:Name="TopologyHint" Visibility="Collapsed" Margin="0,4,0,0"
                                            Text="Available once a device is matched to a display with the configuration guide below."
-                                           Style="{StaticResource RowDescriptionStyle}" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                           Style="{StaticResource RowDescriptionStyle}" FontStyle="Italic" />
                             </StackPanel>
                             <ToggleSwitch x:Name="TopologySwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnTopologyToggled" />
                         </Grid>
@@ -38,7 +41,6 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
 
                 <TextBlock Text="Displays" Style="{StaticResource SectionHeaderStyle}" />
                 <Border Style="{StaticResource CardStyle}">
@@ -52,13 +54,15 @@
                                 <TextBlock Text="Match the devices to the displays of this PC" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock x:Name="StatusText" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <Button x:Name="GuideStartButton" Grid.Column="1" Content="Configuration guide" VerticalAlignment="Center" Click="OnGuideStartClick" />
+                            <HyperlinkButton x:Name="GuideStartButton" Grid.Column="1" Content="Configuration guide" VerticalAlignment="Center" Click="OnGuideStartClick" />
                         </Grid>
 
                         <!-- The guide -->
                         <StackPanel x:Name="GuidePanel" Visibility="Collapsed">
                             <Border Style="{StaticResource RowDividerStyle}" />
                             <StackPanel Padding="16,12,16,16" Spacing="12">
+                                <!-- the steps so far; the first one starts the guide again -->
+                                <BreadcrumbBar x:Name="GuideCrumbs" ItemClicked="OnGuideCrumbClicked" />
                                 <TextBlock x:Name="GuideTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock x:Name="GuideText" Style="{StaticResource RowTitleStyle}" />
                                 <ComboBox x:Name="GuideCombo" Header="This window is now shown on the display of" MinWidth="320" Visibility="Collapsed" />

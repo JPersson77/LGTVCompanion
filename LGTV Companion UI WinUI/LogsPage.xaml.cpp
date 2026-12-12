@@ -196,9 +196,8 @@ namespace winrt::LGTVCompanionUI::implementation
 		Sleep(200);	// give the service a moment to clear the file
 		LoadLog();
 	}
-	fire_and_forget LogsPage::OnHelpClick(IInspectable const&, RoutedEventArgs const&)
+	void LogsPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		auto strong = get_strong();
-		co_await dialogs::MessageAsync(XamlRoot(), L"Logging", strings::HelpLogging);
+		helpers::ShowHelp(sender, L"Logging", strings::HelpLogging);
 	}
 }

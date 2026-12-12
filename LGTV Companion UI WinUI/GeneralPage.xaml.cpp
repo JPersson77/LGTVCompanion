@@ -103,17 +103,18 @@ namespace winrt::LGTVCompanionUI::implementation
 
 	void GeneralPage::OnSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) { Commit(); }
 	void GeneralPage::OnNumberChanged(NumberBox const&, NumberBoxValueChangedEventArgs const&) { Commit(); }
-	fire_and_forget GeneralPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
+	void GeneralPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		auto strong = get_strong();
 		hstring topic = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
-		if (topic == L"global")
-			co_await dialogs::MessageAsync(XamlRoot(), L"Global options", strings::HelpGlobal);
+		if (topic == L"updates")
+			helpers::ShowHelp(sender, L"Updates", strings::HelpUpdates);
+		else if (topic == L"power")
+			helpers::ShowHelp(sender, L"Power on", strings::HelpPowerOn);
 		else if (topic == L"timing")
-			co_await dialogs::MessageAsync(XamlRoot(), L"Shutdown options", strings::HelpShutdownTiming);
+			helpers::ShowHelp(sender, L"Shutdown options", strings::HelpShutdownTiming);
 		else if (restart_strings_.empty())
-			co_await dialogs::MessageAsync(XamlRoot(), L"Shutdown options", strings::HelpRestartStringsAutomatic);
-		else if (co_await dialogs::ConfirmAsync(XamlRoot(), L"Shutdown options", strings::HelpRestartStringsManual))
-			helpers::OpenLink(RESTARTWORDSLINK);
+			helpers::ShowHelp(sender, L"Shutdown options", strings::HelpRestartStringsAutomatic);
+		else
+			helpers::ShowHelp(sender, L"Shutdown options", strings::HelpRestartStringsManualFlyout, L"Contribute to the dictionary", RESTARTWORDSLINK);
 	}
 }

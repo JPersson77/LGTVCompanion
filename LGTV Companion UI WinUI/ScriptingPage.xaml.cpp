@@ -44,9 +44,8 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		helpers::OpenLink(DISCORDLINK);
 	}
-	fire_and_forget ScriptingPage::OnHelpClick(IInspectable const&, RoutedEventArgs const&)
+	void ScriptingPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		auto strong = get_strong();
-		co_await dialogs::MessageAsync(XamlRoot(), L"External API", strings::HelpExternalApi);
+		helpers::ShowHelp(sender, L"External API", strings::HelpExternalApi);
 	}
 }

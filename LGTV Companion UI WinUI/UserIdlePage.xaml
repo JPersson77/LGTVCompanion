@@ -7,7 +7,10 @@
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
             <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-                <TextBlock Text="User idle mode" Style="{StaticResource PageTitleStyle}" />
+                <StackPanel Style="{StaticResource PageTitlePanelStyle}">
+                    <TextBlock Text="User idle mode" Style="{StaticResource PageTitleTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="idle" Click="OnHelpClick" AutomationProperties.Name="More about User idle mode" ToolTipService.ToolTip="More about User idle mode" />
+                </StackPanel>
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -54,7 +57,6 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="idle" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
 
                 <TextBlock Text="Always disable screen blanking when" Style="{StaticResource SectionHeaderStyle}" />
                 <Border Style="{StaticResource CardStyle}" Padding="16,8,16,8">
@@ -66,7 +68,10 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock Text="Process control" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Process control" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="process" Click="OnHelpClick" AutomationProperties.Name="More about Process control" ToolTipService.ToolTip="More about Process control" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -85,9 +90,11 @@
                         <StackPanel x:Name="ProcessList" />
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="process" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
 
-                <TextBlock Text="Ignored keys" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Ignored keys" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="keys" Click="OnHelpClick" AutomationProperties.Name="More about Ignored keys" ToolTipService.ToolTip="More about Ignored keys" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -106,7 +113,6 @@
                         <VariableSizedWrapGrid x:Name="KeyList" Orientation="Horizontal" ItemWidth="170" ItemHeight="40" Margin="16,0,16,12" />
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="keys" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
             </StackPanel>
         </Grid>
     </ScrollViewer>

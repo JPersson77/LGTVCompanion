@@ -122,6 +122,27 @@ namespace winrt::LGTVCompanionUI::implementation
 		default:
 			break;
 		}
+		UpdateGuideCrumbs();
+	}
+
+	void TopologyPage::UpdateGuideCrumbs()
+	{
+		auto steps = single_threaded_vector<IInspectable>();
+		steps.Append(box_value(L"Before you start"));
+		if (phase_ == Phase::Matching || phase_ == Phase::Finish)
+		{
+			size_t shown = phase_ == Phase::Finish ? displays_.size() : display_index_ + 1;
+			for (size_t i = 0; i < shown && i < displays_.size(); i++)
+				steps.Append(box_value(hstring(L"Display " + std::to_wstring(i + 1))));
+		}
+		if (phase_ == Phase::Finish)
+			steps.Append(box_value(L"Finish"));
+		GuideCrumbs().ItemsSource(steps);
+	}
+	void TopologyPage::OnGuideCrumbClicked(BreadcrumbBar const&, BreadcrumbBarItemClickedEventArgs const& args)
+	{
+		if (args.Index() == 0 && phase_ != Phase::Introduction)
+			SetPhase(Phase::Introduction);
 	}
 
 	bool TopologyPage::StartGuide()
@@ -229,9 +250,8 @@ namespace winrt::LGTVCompanionUI::implementation
 		SetPhase(Phase::Closed);
 	}
 
-	fire_and_forget TopologyPage::OnHelpClick(IInspectable const&, RoutedEventArgs const&)
+	void TopologyPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		auto strong = get_strong();
-		co_await dialogs::MessageAsync(XamlRoot(), L"Multi-monitor support", strings::HelpTopology);
+		helpers::ShowHelp(sender, L"Multi-monitor support", strings::HelpTopology);
 	}
 }

@@ -9,6 +9,44 @@
 
 namespace helpers
 {
+	void ShowHelp(winrt::Windows::Foundation::IInspectable const& anchor, wchar_t const* title, wchar_t const* text,
+		wchar_t const* link_text, wchar_t const* link_url)
+	{
+		using namespace winrt::Microsoft::UI::Xaml;
+		using namespace winrt::Microsoft::UI::Xaml::Controls;
+		auto element = anchor.try_as<FrameworkElement>();
+		if (!element)
+			return;
+		StackPanel panel;
+		panel.Spacing(8);
+		panel.MaxWidth(420);
+		TextBlock heading;
+		heading.Text(title);
+		heading.Style(ResourceStyle(L"BodyStrongTextBlockStyle"));
+		panel.Children().Append(heading);
+		TextBlock body;
+		body.Text(text);
+		body.TextWrapping(TextWrapping::Wrap);
+		body.IsTextSelectionEnabled(true);
+		ScrollViewer scroll;
+		scroll.MaxHeight(360);
+		scroll.Padding({ 0, 0, 12, 0 });
+		scroll.Content(body);
+		panel.Children().Append(scroll);
+		if (link_text && link_url)
+		{
+			HyperlinkButton link;
+			link.Content(winrt::box_value(winrt::hstring(link_text)));
+			link.Padding({ 0, 0, 0, 0 });
+			std::wstring url = link_url;
+			link.Click([url](winrt::Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { OpenLink(url); });
+			panel.Children().Append(link);
+		}
+		Flyout flyout;
+		flyout.Content(panel);
+		flyout.Placement(Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
+		flyout.ShowAt(element);
+	}
 	std::wstring WindowTitle()
 	{
 		std::wstring title = APPNAME; title += L" v"; title += APP_VERSION;
