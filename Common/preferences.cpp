@@ -495,6 +495,10 @@ bool Preferences::isInitialised(void)
 {
 	return initialised_;
 }
+void Preferences::setConfigurationFile(std::wstring configuration_file_name)
+{
+	configuration_file_ = tools::widen(data_path_) + configuration_file_name;
+}
 std::string Preferences::getAsString(void)
 {
 	return json_string_;
