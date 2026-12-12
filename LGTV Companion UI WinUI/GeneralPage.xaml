@@ -82,6 +82,25 @@
                         <StackPanel x:Name="RestartStringsList" />
                     </StackPanel>
                 </Border>
+
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Backup" Style="{StaticResource SectionHeaderTextStyle}" />
+                </StackPanel>
+                <Border Style="{StaticResource CardStyle}">
+                    <Grid Style="{StaticResource RowStyle}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Back up or restore the configuration" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="All settings and devices in one file. It includes the pairing keys of your devices, so keep it private." Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Back up..." VerticalAlignment="Center" Click="OnBackupClick" />
+                        <Button Grid.Column="2" Content="Restore..." VerticalAlignment="Center" Click="OnRestoreClick" />
+                    </Grid>
+                </Border>
             </StackPanel>
         </Grid>
     </ScrollViewer>
