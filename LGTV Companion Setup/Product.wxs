@@ -115,7 +115,7 @@
       <!--<ComponentRef Id='RemoveOrphanFiles' />-->
     </Feature>
 
-    <Icon Id="LGTVCompanion.exe" SourceFile="$(var.WinUIDir)LGTV Companion.exe" />
+    <Icon Id="LGTVCompanion.exe" SourceFile="$(var.LauncherDir)LGTV Companion.exe" />
 
     <Property Id="ARPPRODUCTICON" Value="LGTVCompanion.exe" />
     <WixVariable Id="WixUILicenseRtf" Value="license.rtf" />
@@ -143,10 +143,12 @@
           <File Id="LGTVsvcEXE" Name="LGTVsvc.exe" Source="LGTVsvc.exe" Vital="yes" KeyPath="yes" />
           <ServiceControl Id="StopService" Stop="both" Remove="uninstall" Name="LGTVsvc" Wait="yes" />
         </Component>
-        <!--The configuration UI (WinUI 3). The files of the Windows App Runtime it needs are in LGTVCompanionUIWinUI.-->
+        <!--LGTV Companion.exe: a small launcher that starts the configuration UI in UI\ and passes the command line on-->
         <Component Id="LGTVCompanionUI" Guid="08090141-ca74-4529-927e-ce4b7e1d95c6" Bitness="always64">
-          <File Id="LGTVCompanionEXE" Name="LGTV Companion.exe" Source="$(var.WinUIDir)LGTV Companion.exe" KeyPath="yes"/>
+          <File Id="LGTVCompanionEXE" Name="LGTV Companion.exe" Source="$(var.LauncherDir)LGTV Companion.exe" KeyPath="yes"/>
         </Component>
+        <!--The configuration UI (WinUI 3), with the files of the Windows App Runtime it needs-->
+        <Directory Id="UIFOLDER" Name="UI" />
         <Component Id="LGTVCompanionDaemon" Guid="3C10ADE5-5D3E-4F5A-A31F-86D29D8317A6" Bitness="always64">
           <File Id="LGTVdaemonEXE" Name="LGTVdaemon.exe" Source="LGTVdaemon.exe" KeyPath="yes" />
         </Component>
@@ -170,10 +172,9 @@
       </Directory>
     </StandardDirectory>
 
-    <!--Everything else the configuration UI needs: the Windows App Runtime (self-contained) and its resources-->
-    <ComponentGroup Id="LGTVCompanionUIWinUI" Directory="INSTALLFOLDER">
+    <!--The configuration UI and everything it needs: the Windows App Runtime (self-contained) and its resources-->
+    <ComponentGroup Id="LGTVCompanionUIWinUI" Directory="UIFOLDER">
       <Files Include="$(var.WinUIDir)**">
-        <Exclude Files="$(var.WinUIDir)LGTV Companion.exe" />
         <Exclude Files="$(var.WinUIDir)**\*.pdb" />
         <Exclude Files="$(var.WinUIDir)**\*.lib" />
         <Exclude Files="$(var.WinUIDir)**\*.exp" />
