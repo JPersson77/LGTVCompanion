@@ -17,10 +17,15 @@ namespace winrt::LGTVCompanionUI::implementation
 		void Load();
 		void Commit();
 		bool loading_ = true;
-		void LoadLog();
-		void LoadDaemon();		// what the daemon shows in its own window, refreshed every second
-		Microsoft::UI::Xaml::DispatcherTimer daemon_timer_{ nullptr };
+		// Reads the end of the log file. follow: scroll to the end only when the user was already there
+		// (an automatic refresh); otherwise always.
+		void LoadLog(bool follow = false);
+		void LoadDaemon(bool follow);		// what the daemon shows in its own window
+		void OnTimer();						// every second: the daemon, and the log file when it changed
+		Microsoft::UI::Xaml::DispatcherTimer timer_{ nullptr };
 		std::wstring daemon_log_;
+		ULONGLONG log_stamp_ = 0;			// last write time and size of the log file when it was read
+		ULONGLONG log_size_ = 0;
 	};
 }
 
