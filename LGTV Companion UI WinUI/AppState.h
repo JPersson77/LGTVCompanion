@@ -14,6 +14,10 @@ struct AppState
 	bool newVersionAvailable = false;
 	bool pendingUpdateCheck = false;	// the About page looks for an update when it opens
 	HWND hwnd = nullptr;
+	// The window placement before the multi-monitor guide moved the window to the displays.
+	// That one is saved on exit, not the place the guide left the window at.
+	bool hasPlacementBeforeGuide = false;
+	WINDOWPLACEMENT placementBeforeGuide{};
 
 	// Set by the main window
 	std::function<void()> onDirtyChanged;

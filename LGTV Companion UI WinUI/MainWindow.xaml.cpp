@@ -8,6 +8,7 @@
 #include "Dialogs.h"
 #include "Helpers.h"
 #include "ServiceClient.h"
+#include "WindowState.h"
 #include "../Common/tools.h"
 
 using namespace winrt;
@@ -53,6 +54,9 @@ namespace winrt::LGTVCompanionUI::implementation
 		AppState& state = AppState::Get();
 		state.hwnd = hwnd;
 
+		// the caption buttons follow the light or dark theme of the app
+		AppWindow().TitleBar().PreferredTheme(TitleBarTheme::UseDefaultAppMode);
+
 		double scale = GetDpiForWindow(hwnd) / 96.0;
 		AppWindow().Resize({ (int)(START_WIDTH * scale), (int)(START_HEIGHT * scale) });
 		if (auto presenter = AppWindow().Presenter().try_as<OverlappedPresenter>())
@@ -60,6 +64,17 @@ namespace winrt::LGTVCompanionUI::implementation
 			presenter.PreferredMinimumWidth((int)(MIN_WIDTH * scale));
 			presenter.PreferredMinimumHeight((int)(MIN_HEIGHT * scale));
 		}
+		// the size, place and pane state of the last session
+		window_state::State saved = window_state::Load((int)(MIN_WIDTH * scale), (int)(MIN_HEIGHT * scale));
+		if (saved.has_placement)
+		{
+			// a maximized window is shown maximized right away; a normal one waits for Activate()
+			if (saved.placement.showCmd != SW_SHOWMAXIMIZED)
+				saved.placement.showCmd = SW_HIDE;
+			SetWindowPlacement(hwnd, &saved.placement);
+		}
+		if (saved.has_pane)
+			Nav().IsPaneOpen(saved.pane_open);
 		if (HICON icon = LoadIcon(GetModuleHandle(NULL), L"IDI_APPICON"))
 			AppWindow().SetIcon(Microsoft::UI::GetIconIdFromIcon(icon));
 
@@ -278,10 +293,19 @@ namespace winrt::LGTVCompanionUI::implementation
 		UpdateBar().IsOpen(available);
 	}
 
+	void MainWindow::SaveWindowState()
+	{
+		AppState& state = AppState::Get();
+		window_state::Save(state.hwnd, Nav().IsPaneOpen(), state.hasPlacementBeforeGuide ? &state.placementBeforeGuide : nullptr);
+	}
+
 	fire_and_forget MainWindow::OnClosing(Microsoft::UI::Windowing::AppWindow const&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const& args)
 	{
 		if (close_confirmed_ || !AppState::Get().dirty)
+		{
+			SaveWindowState();
 			co_return;
+		}
 		args.Cancel(true);
 		if (applying_ || dialogs::IsOpen())
 			co_return;
