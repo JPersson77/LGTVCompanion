@@ -30,7 +30,8 @@
                         IsSettingsVisible="False"
                         IsPaneToggleButtonVisible="False"
                         OpenPaneLength="260"
-                        SelectionChanged="OnSelectionChanged">
+                        SelectionChanged="OnSelectionChanged"
+                        ItemInvoked="OnItemInvoked">
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Devices" Tag="devices">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
@@ -69,7 +70,7 @@
                 <!-- Shown on every page: a new version, and the changes that are not applied yet -->
                 <Grid Margin="36,0,36,0">
                     <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Spacing="8">
-                        <InfoBar x:Name="UpdateBar"
+                        <InfoBar x:Name="UpdateBar" Visibility="Collapsed"
                                  Margin="0,16,0,0"
                                  IsOpen="False"
                                  Severity="Success"
@@ -108,7 +109,14 @@
                     </StackPanel>
                 </Grid>
 
-                <Frame x:Name="ContentFrame" Grid.Row="1" />
+                <!-- the page moves smoothly when a bar above it appears or goes away -->
+                <Frame x:Name="ContentFrame" Grid.Row="1">
+                    <Frame.Transitions>
+                        <TransitionCollection>
+                            <RepositionThemeTransition />
+                        </TransitionCollection>
+                    </Frame.Transitions>
+                </Frame>
             </Grid>
         </NavigationView>
     </Grid>

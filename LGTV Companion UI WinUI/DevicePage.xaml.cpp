@@ -30,6 +30,13 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		index_ = unbox_value_or<int>(args.Parameter(), -1);
 		Load();
+		// the name of the device comes from its card on the Devices page
+		try
+		{
+			if (auto animation = Media::Animation::ConnectedAnimationService::GetForCurrentView().GetAnimation(L"DeviceName"))
+				animation.TryStart(Crumbs());
+		}
+		catch (hresult_error const&) {}
 	}
 
 	void DevicePage::Load()

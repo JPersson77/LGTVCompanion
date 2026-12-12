@@ -47,6 +47,35 @@ namespace helpers
 		flyout.Placement(Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
 		flyout.ShowAt(element);
 	}
+	void AnimateVisibility(winrt::Microsoft::UI::Xaml::UIElement const& element)
+	{
+		using namespace winrt::Microsoft::UI::Composition;
+		using winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview;
+		using namespace std::chrono_literals;
+		Compositor compositor = ElementCompositionPreview::GetElementVisual(element).Compositor();
+		ElementCompositionPreview::SetIsTranslationEnabled(element, true);
+
+		ScalarKeyFrameAnimation fade_in = compositor.CreateScalarKeyFrameAnimation();
+		fade_in.Target(L"Opacity");
+		fade_in.InsertKeyFrame(0.0f, 0.0f);
+		fade_in.InsertKeyFrame(1.0f, 1.0f);
+		fade_in.Duration(200ms);
+		Vector3KeyFrameAnimation slide_in = compositor.CreateVector3KeyFrameAnimation();
+		slide_in.Target(L"Translation");
+		slide_in.InsertKeyFrame(0.0f, { 0.0f, -12.0f, 0.0f });
+		slide_in.InsertKeyFrame(1.0f, { 0.0f, 0.0f, 0.0f });
+		slide_in.Duration(250ms);
+		CompositionAnimationGroup show = compositor.CreateAnimationGroup();
+		show.Add(fade_in);
+		show.Add(slide_in);
+		ElementCompositionPreview::SetImplicitShowAnimation(element, show);
+
+		ScalarKeyFrameAnimation fade_out = compositor.CreateScalarKeyFrameAnimation();
+		fade_out.Target(L"Opacity");
+		fade_out.InsertKeyFrame(1.0f, 0.0f);
+		fade_out.Duration(150ms);
+		ElementCompositionPreview::SetImplicitHideAnimation(element, fade_out);
+	}
 	std::wstring WindowTitle()
 	{
 		std::wstring title = APPNAME; title += L" v"; title += APP_VERSION;
