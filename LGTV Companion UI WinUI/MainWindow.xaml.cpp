@@ -69,7 +69,6 @@ namespace winrt::LGTVCompanionUI::implementation
 
 		state.onDirtyChanged = [this]() { UpdateChangesBar(); };
 		state.navigate = [this](std::wstring const& page, int parameter) { Navigate(page, parameter); };
-		state.checkVersion = [this]() { CheckVersionAsync(); };
 
 		Navigate(state.pendingUpdateCheck ? L"about" : L"devices", -1);
 		if (state.prefs.updater_mode_ != PREFS_UPDATER_OFF)
@@ -231,9 +230,22 @@ namespace winrt::LGTVCompanionUI::implementation
 				co_return false;
 		}
 
+		// the update check starts when updates are turned on, and only once the change is applied
+		bool updates_turned_on = state.prefs.updater_mode_ != PREFS_UPDATER_OFF
+			&& Preferences(CONFIG_FILE).updater_mode_ == PREFS_UPDATER_OFF;
+
 		applying_ = true;
 		UpdateChangesBar();
-		bool written = state.prefs.writeToDisk();
+		if (!state.prefs.writeToDisk())
+		{
+			// nothing is restarted and the changes stay pending, so they can be applied again
+			if (state.repairPromptAccepted)
+				state.prefs.resetSessionKeys(true);	// writeToDisk() clears the request
+			applying_ = false;
+			UpdateChangesBar();
+			co_await dialogs::MessageAsync(root, L"Error", L"The configuration could not be written. Nothing was changed; your changes are still pending.");
+			co_return false;
+		}
 
 		auto dispatcher = DispatcherQueue();
 		co_await winrt::resume_background();
@@ -245,14 +257,14 @@ namespace winrt::LGTVCompanionUI::implementation
 		state.repairPromptAccepted = false;
 		state.ClearDirty();
 		ReloadCurrentPage();	// device ids are assigned when the configuration is written
+		if (updates_turned_on)
+			CheckVersionAsync();
 
-		if (!written)
-			co_await dialogs::MessageAsync(root, L"Error", L"The configuration could not be written.");
-		else if (result == ServiceClient::RestartResult::NotInstalled)
+		if (result == ServiceClient::RestartResult::NotInstalled)
 			co_await dialogs::MessageAsync(root, L"Error", L"The LGTV Companion service is not installed. Please reinstall the application");
 		else if (result != ServiceClient::RestartResult::Ok)
 			co_await dialogs::MessageAsync(root, L"Error", L"The configuration was saved, but the LGTV Companion service could not be restarted.");
-		co_return written;
+		co_return true;
 	}
 
 	fire_and_forget MainWindow::CheckVersionAsync()

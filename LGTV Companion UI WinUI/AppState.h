@@ -18,9 +18,14 @@ struct AppState
 	// Set by the main window
 	std::function<void()> onDirtyChanged;
 	std::function<void(std::wstring const& page, int parameter)> navigate;
-	std::function<void()> checkVersion;
 
 	void MarkDirty();
 	void ClearDirty();
 	void Discard();		// reload the configuration from disk
+
+	// True when at least one device is matched to a display (multi-monitor configuration guide)
+	bool AnyDeviceMatched() const;
+	// The multi-monitor topology option needs a matched device. Turns the option off when there
+	// is none; call it after the devices are removed or replaced. True when it changed the option.
+	bool EnforceTopologyRule();
 };

@@ -318,6 +318,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		scanner::Result result = scanner::Scan(state.prefs, replace);
 		if (result.changed)
 		{
+			state.EnforceTopologyRule();	// replaced devices are no longer matched to displays
 			state.MarkDirty();
 			Rebuild();
 		}
@@ -332,6 +333,7 @@ namespace winrt::LGTVCompanionUI::implementation
 			co_return;
 		AppState& state = AppState::Get();
 		state.prefs.devices_.clear();
+		state.EnforceTopologyRule();
 		state.MarkDirty();
 		Rebuild();
 	}

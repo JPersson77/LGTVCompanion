@@ -177,6 +177,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		{
 			loading_ = true;	// nothing more is written to the device
 			state.prefs.devices_.erase(state.prefs.devices_.begin() + index_);
+			state.EnforceTopologyRule();	// it may have been the only device matched to a display
 			state.MarkDirty();
 		}
 		state.navigate(L"devices", -1);
