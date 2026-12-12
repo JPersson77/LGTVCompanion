@@ -15,7 +15,8 @@ namespace window_state
 	};
 
 	// The saved state. A position that is no longer on any display (a monitor that was removed,
-	// a changed layout) is left out, so the window opens at its default place.
+	// a changed layout) is left out, so the window opens at its default place. A size that is
+	// larger than its display is shrunk and moved fully onto it.
 	State Load(int min_width, int min_height);
 
 	// Saves the placement of the window, or the given one, and the state of the pane

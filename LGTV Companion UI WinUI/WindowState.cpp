@@ -17,6 +17,30 @@ namespace
 		MONITORINFO info = { sizeof(info) };
 		return GetMonitorInfo(monitor, &info) && PtInRect(&info.rcWork, title);
 	}
+
+	// A placement saved on another display layout (e.g. a laptop screen before it was docked) can be
+	// larger than the display it opens on: shrink it to the work area of that display and move it
+	// fully onto it. The rectangle is in workspace coordinates, which differ from screen coordinates
+	// by the taskbar when it is at the top or left of the primary display.
+	void fitIntoWorkArea(RECT& rect)
+	{
+		MONITORINFO primary = { sizeof(primary) };
+		if (!GetMonitorInfo(MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY), &primary))
+			return;
+		const LONG dx = primary.rcWork.left - primary.rcMonitor.left;
+		const LONG dy = primary.rcWork.top - primary.rcMonitor.top;
+		RECT screen = rect;
+		OffsetRect(&screen, dx, dy);
+		MONITORINFO info = { sizeof(info) };
+		if (!GetMonitorInfo(MonitorFromRect(&screen, MONITOR_DEFAULTTONEAREST), &info))
+			return;
+		RECT const& area = info.rcWork;
+		const LONG width = std::min(screen.right - screen.left, area.right - area.left);
+		const LONG height = std::min(screen.bottom - screen.top, area.bottom - area.top);
+		const LONG left = std::clamp(screen.left, area.left, area.right - width);
+		const LONG top = std::clamp(screen.top, area.top, area.bottom - height);
+		rect = { left - dx, top - dy, left - dx + width, top - dy + height };
+	}
 }
 
 namespace window_state
@@ -35,6 +59,7 @@ namespace window_state
 				// never open minimized
 				placement.showCmd = placement.showCmd == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
 				placement.flags = 0;
+				fitIntoWorkArea(placement.rcNormalPosition);
 				state.placement = placement;
 				state.has_placement = true;
 			}

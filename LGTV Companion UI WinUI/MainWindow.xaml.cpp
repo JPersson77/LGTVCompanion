@@ -51,6 +51,57 @@ namespace
 	{
 		return page == L"device" || page == L"guide";
 	}
+
+	// The default place: centered on the work area of the display the window opens on. The default
+	// size can be larger than that (e.g. 1080p at 150%): then the window is shrunk to fit.
+	void centerInWorkArea(AppWindow const& window)
+	{
+		auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Nearest).WorkArea();
+		auto size = window.Size();
+		int width = std::min(size.Width, area.Width);
+		int height = std::min(size.Height, area.Height);
+		window.MoveAndResize({ area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height });
+	}
+
+	// Minimize, maximize and close are drawn by Windows. Every one of their colors is set here, to
+	// those of the TitleBar control's own buttons and title in the app's theme: a color left unset
+	// is filled in from the user's settings (e.g. the accent color on title bars) and does not match
+	// the theme. Windows ignores the alpha of the glyph colors, so they are the Fluent text colors
+	// (TextFillColorPrimary/Secondary/Tertiary) blended over the window background. The hover and
+	// pressed backgrounds (SubtleFillColorSecondary/Tertiary) may be transparent. Windows keeps its
+	// own red for close on hover. In high contrast, Windows' own colors are used.
+	void setCaptionButtonColors(AppWindowTitleBar const& bar, ElementTheme theme)
+	{
+		using winrt::Windows::UI::Color;
+		const Color transparent{ 0x00, 0xFF, 0xFF, 0xFF };
+		bar.ButtonBackgroundColor(transparent);
+		bar.ButtonInactiveBackgroundColor(transparent);
+
+		HIGHCONTRAST high_contrast{ sizeof(high_contrast) };
+		if (SystemParametersInfo(SPI_GETHIGHCONTRAST, sizeof(high_contrast), &high_contrast, 0) && (high_contrast.dwFlags & HCF_HIGHCONTRASTON))
+		{
+			bar.ButtonForegroundColor(nullptr);
+			bar.ButtonHoverForegroundColor(nullptr);
+			bar.ButtonHoverBackgroundColor(nullptr);
+			bar.ButtonPressedForegroundColor(nullptr);
+			bar.ButtonPressedBackgroundColor(nullptr);
+			bar.ButtonInactiveForegroundColor(nullptr);
+			return;
+		}
+		if (theme == ElementTheme::Default)
+			theme = Application::Current().RequestedTheme() == ApplicationTheme::Dark ? ElementTheme::Dark : ElementTheme::Light;
+		const bool dark = theme == ElementTheme::Dark;
+		const Color glyph = dark ? Color{ 0xFF, 0xFF, 0xFF, 0xFF } : Color{ 0xFF, 0x1A, 0x1A, 0x1A };
+		const Color glyph_pressed = dark ? Color{ 0xFF, 0xCC, 0xCC, 0xCC } : Color{ 0xFF, 0x5C, 0x5C, 0x5C };
+		const Color glyph_inactive = dark ? Color{ 0xFF, 0x96, 0x96, 0x96 } : Color{ 0xFF, 0x86, 0x86, 0x86 };
+		bar.ButtonForegroundColor(glyph);
+		bar.ButtonHoverForegroundColor(glyph);
+		bar.ButtonHoverBackgroundColor(dark ? Color{ 0x0F, 0xFF, 0xFF, 0xFF } : Color{ 0x09, 0x00, 0x00, 0x00 });
+		bar.ButtonPressedForegroundColor(glyph_pressed);
+		bar.ButtonPressedBackgroundColor(dark ? Color{ 0x0A, 0xFF, 0xFF, 0xFF } : Color{ 0x06, 0x00, 0x00, 0x00 });
+		bar.ButtonInactiveForegroundColor(glyph_inactive);
+	}
+
 	// Drill in to a device or the guide, slide back out to Devices, slide sideways between the
 	// pages of the pane
 	Media::Animation::NavigationTransitionInfo transitionBetween(std::wstring const& from, std::wstring const& to)
@@ -83,8 +134,12 @@ namespace winrt::LGTVCompanionUI::implementation
 		AppState& state = AppState::Get();
 		state.hwnd = hwnd;
 
-		// the caption buttons follow the light or dark theme of the app
-		AppWindow().TitleBar().PreferredTheme(TitleBarTheme::UseDefaultAppMode);
+		// the caption buttons in the colors of the app's light or dark theme, also when it changes
+		setCaptionButtonColors(AppWindow().TitleBar(), RootGrid().ActualTheme());
+		RootGrid().ActualThemeChanged([this](FrameworkElement const& sender, IInspectable const&)
+		{
+			setCaptionButtonColors(AppWindow().TitleBar(), sender.ActualTheme());
+		});
 
 		double scale = GetDpiForWindow(hwnd) / 96.0;
 		AppWindow().Resize({ (int)(START_WIDTH * scale), (int)(START_HEIGHT * scale) });
@@ -102,6 +157,8 @@ namespace winrt::LGTVCompanionUI::implementation
 				saved.placement.showCmd = SW_HIDE;
 			SetWindowPlacement(hwnd, &saved.placement);
 		}
+		else
+			centerInWorkArea(AppWindow());
 		if (saved.has_pane)
 			Nav().IsPaneOpen(saved.pane_open);
 		if (HICON icon = LoadIcon(GetModuleHandle(NULL), L"IDI_APPICON"))
