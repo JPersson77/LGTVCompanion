@@ -12,6 +12,7 @@ void						log(std::wstring input);
 std::vector<DisplayInfo>	queryDisplays();
 static BOOL	CALLBACK		meproc(HMONITOR hMon, HDC hdc, LPRECT lprcMonitor, LPARAM pData);
 bool						checkDisplayTopology(void);
+bool						queryAvailableTargets(std::vector<std::string>& device_paths);
 int							verifyTopology();
 DWORD						checkRemoteStreamingProcesses(void);
 void						remoteStreamingEvent(DWORD dwType);
