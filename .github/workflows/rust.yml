@@ -1,14 +1,11 @@
 name: Rust
 
 # Rust port (branch next): fmt, clippy, tests on Windows, Linux and macOS, plus test
-# binaries. Started by hand: gh workflow run rust.yml --ref next
+# binaries. Runs on every push to next, or by hand: gh workflow run rust.yml --ref next
 on:
-  workflow_dispatch:
-  # GitHub accepts manual runs of a workflow that is not on the default branch only after
-  # it has run once, so it also runs when this file changes on next.
   push:
     branches: [next]
-    paths: ['.github/workflows/rust.yml']
+  workflow_dispatch:
 
 permissions:
   contents: read

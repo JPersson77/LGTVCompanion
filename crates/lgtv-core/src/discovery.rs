@@ -431,10 +431,26 @@ mod tests {
     use super::*;
     use tokio::net::TcpListener;
 
-    const WEBOS_REPLY: &str = include_str!("../tests/fixtures/ssdp_webos.txt");
-    const OTHER_REPLY: &str = include_str!("../tests/fixtures/ssdp_other_device.txt");
+    const WEBOS_REPLY_FILE: &str = include_str!("../tests/fixtures/ssdp_webos.txt");
+    const OTHER_REPLY_FILE: &str = include_str!("../tests/fixtures/ssdp_other_device.txt");
     const DESCRIPTION: &str = include_str!("../tests/fixtures/description_webos.xml");
     const FIXTURE_UDN: &str = "uuid:00000000-1111-2222-3333-444444444444";
+
+    /// A fixture with CRLF line ends, as SSDP sends it. Git checks text files out with
+    /// CRLF on Windows but LF on Linux and macOS (`.gitattributes`: `text=auto`).
+    fn wire(fixture: &str) -> String {
+        fixture.replace("\r\n", "\n").replace('\n', "\r\n")
+    }
+
+    /// The TV's answer to the search.
+    fn webos_reply() -> String {
+        wire(WEBOS_REPLY_FILE)
+    }
+
+    /// Another device's answer (a Hue bridge).
+    fn other_reply() -> String {
+        wire(OTHER_REPLY_FILE)
+    }
 
     #[test]
     fn search_message_asks_for_webos() {
@@ -447,40 +463,43 @@ mod tests {
 
     #[test]
     fn webos_reply_is_parsed() {
-        let reply = parse_search_reply(WEBOS_REPLY).unwrap();
+        let reply = parse_search_reply(&webos_reply()).unwrap();
         assert_eq!(reply.location, "http://192.168.1.56:1749/");
         assert_eq!(reply.udn, FIXTURE_UDN);
     }
 
     #[test]
     fn reply_with_lf_line_ends_is_parsed() {
-        let lf = WEBOS_REPLY.replace("\r\n", "\n");
-        assert_eq!(parse_search_reply(&lf), parse_search_reply(WEBOS_REPLY));
+        let lf = webos_reply().replace("\r\n", "\n");
+        assert_eq!(parse_search_reply(&lf), parse_search_reply(&webos_reply()));
         assert!(parse_search_reply(&lf).is_some());
     }
 
     #[test]
     fn other_devices_are_ignored() {
-        assert_eq!(parse_search_reply(OTHER_REPLY), None);
+        assert_eq!(parse_search_reply(&other_reply()), None);
     }
 
     #[test]
     fn bad_replies_are_ignored() {
-        let no_location = WEBOS_REPLY.replace("Location: http://192.168.1.56:1749/\r\n", "");
+        let no_location = webos_reply().replace("Location: http://192.168.1.56:1749/\r\n", "");
         assert_eq!(parse_search_reply(&no_location), None);
-        let not_ok = WEBOS_REPLY.replace("200 OK", "404 Not Found");
+        let not_ok = webos_reply().replace("200 OK", "404 Not Found");
         assert_eq!(parse_search_reply(&not_ok), None);
-        let notify = WEBOS_REPLY.replace("HTTP/1.1 200 OK", "NOTIFY * HTTP/1.1");
+        let notify = webos_reply().replace("HTTP/1.1 200 OK", "NOTIFY * HTTP/1.1");
         assert_eq!(parse_search_reply(&notify), None);
         assert_eq!(parse_search_reply(""), None);
     }
 
     #[test]
     fn header_names_are_case_insensitive() {
-        let upper = WEBOS_REPLY
+        let upper = webos_reply()
             .replace("Location:", "LOCATION:")
             .replace("USN:", "usn:");
-        assert_eq!(parse_search_reply(&upper), parse_search_reply(WEBOS_REPLY));
+        assert_eq!(
+            parse_search_reply(&upper),
+            parse_search_reply(&webos_reply())
+        );
     }
 
     #[test]
@@ -664,7 +683,7 @@ mod tests {
     async fn replies_are_collected_and_filtered() {
         let receiver = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let to = receiver.local_addr().unwrap();
-        for reply in [WEBOS_REPLY, OTHER_REPLY, WEBOS_REPLY] {
+        for reply in [webos_reply(), other_reply(), webos_reply()] {
             // A new sender each time, like the TV's two source ports
             let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
             sender.send_to(reply.as_bytes(), to).await.unwrap();
@@ -683,7 +702,7 @@ mod tests {
     async fn first_answer_from_one_address_ends_wait() {
         let receiver = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let to = receiver.local_addr().unwrap();
-        for reply in [OTHER_REPLY, WEBOS_REPLY, WEBOS_REPLY] {
+        for reply in [other_reply(), webos_reply(), webos_reply()] {
             let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
             sender.send_to(reply.as_bytes(), to).await.unwrap();
         }
@@ -699,7 +718,7 @@ mod tests {
         let receiver = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         let to = receiver.local_addr().unwrap();
         let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        sender.send_to(WEBOS_REPLY.as_bytes(), to).await.unwrap();
+        sender.send_to(webos_reply().as_bytes(), to).await.unwrap();
         let deadline = Instant::now() + Duration::from_millis(300);
         let only = Some(Ipv4Addr::new(192, 168, 1, 56));
         assert!(collect_replies(receiver, deadline, only).await.is_empty());
