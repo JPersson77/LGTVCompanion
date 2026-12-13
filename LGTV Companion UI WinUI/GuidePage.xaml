@@ -39,7 +39,14 @@
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
             <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-                <TextBlock Text="Configuration guide" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,4" />
+                <!-- Devices > Configuration guide -->
+                <BreadcrumbBar x:Name="Crumbs" Style="{StaticResource PageBreadcrumbStyle}" Margin="0,0,0,4" ItemClicked="OnCrumbClicked">
+                <BreadcrumbBar.Resources>
+                    <x:Double x:Key="BreadcrumbBarItemThemeFontSize">28</x:Double>
+                    <x:Double x:Key="BreadcrumbBarChevronFontSize">14</x:Double>
+                    <FontWeight x:Key="BreadcrumbBarItemFontWeight">SemiBold</FontWeight>
+                </BreadcrumbBar.Resources>
+                </BreadcrumbBar>
                 <TextBlock Text="Five steps to let LGTV Companion power your LG webOS TV on and off together with the PC." Style="{StaticResource RowDescriptionStyle}" Margin="0,0,0,16" />
 
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,8">
@@ -157,7 +164,7 @@
                                 </Viewbox>
                             </Border>
                             <TextBlock Text="Select the card to open the settings of that TV: its addresses, how it is woken over the network and its HDMI input. The default wake-on-LAN method works for most networks. If the TV has trouble powering on, try the other methods." Style="{StaticResource GuideTextStyle}" />
-                            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="The What's this? links on every page explain the options of that page." />
+                            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="The (i) buttons next to the titles explain the options of that part of the page." />
                         </StackPanel>
                     </Grid>
                 </Border>

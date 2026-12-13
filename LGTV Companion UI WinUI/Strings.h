@@ -38,9 +38,17 @@ namespace strings
 		L"It seems the OS on this system is localised in a language not yet managed by the application and the user must therefore assist with manually indicating which word or phrase that refers to the system restarting.\n\n"
 		L"Please put a checkmark for every word or phrase that refers to 'restart' in the list and make sure that the other checkboxes in the list are unchecked.\n\n"
 		L"Do you want to contribute to automatic detection of this language in a future release? Please press \"Yes\" to open a google sheet where you can submit your input.";
+	// The same text for the (i) popup, which has a link instead of a Yes button
+	inline constexpr wchar_t HelpRestartStringsManualFlyout[] =
+		L"This application depend on localised events in the windows event log to determine whether a reboot or shutdown was initiated by the user.\n\n"
+		L"It seems the OS on this system is localised in a language not yet managed by the application and the user must therefore assist with manually indicating which word or phrase that refers to the system restarting.\n\n"
+		L"Please put a checkmark for every word or phrase that refers to 'restart' in the list and make sure that the other checkboxes in the list are unchecked.\n\n"
+		L"Do you want to contribute to automatic detection of this language in a future release? Use the link below to open a google sheet where you can submit your input.";
 
-	inline constexpr wchar_t HelpGlobal[] =
-		L"The power on timeout sets the maximum number of seconds the app will attempt to power on devices. Please consider increasing this value if your PC needs more time to establish contact with the WebOS-devices during system boot.\n\n"
+	// The same words as the Win32 UI, in the two parts of the General page
+	inline constexpr wchar_t HelpPowerOn[] =
+		L"The power on timeout sets the maximum number of seconds the app will attempt to power on devices. Please consider increasing this value if your PC needs more time to establish contact with the WebOS-devices during system boot.";
+	inline constexpr wchar_t HelpUpdates[] =
 		L"The option to automatically notify of-, or silently install, new versions of the application ensure that LGTV Companion is up-to-date.";
 
 	inline constexpr wchar_t HelpLogging[] =

@@ -7,6 +7,10 @@
         <Grid Padding="{StaticResource PagePadding}">
             <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
                 <TextBlock Text="General" Style="{StaticResource PageTitleStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}" Margin="0,0,0,4">
+                    <TextBlock Text="Updates" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="updates" Click="OnHelpClick" AutomationProperties.Name="More about Updates" ToolTipService.ToolTip="More about Updates" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -24,7 +28,14 @@
                                 <ComboBoxItem Content="Silent install" />
                             </ComboBox>
                         </Grid>
-                        <Border Style="{StaticResource RowDividerStyle}" />
+                    </StackPanel>
+                </Border>
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Power on" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="power" Click="OnHelpClick" AutomationProperties.Name="More about Power on" ToolTipService.ToolTip="More about Power on" />
+                </StackPanel>
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -38,8 +49,10 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="global" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
-                <TextBlock Text="Shutdown" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Shutdown" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="timing" Click="OnHelpClick" AutomationProperties.Name="More about Shutdown" ToolTipService.ToolTip="More about Shutdown" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -59,15 +72,35 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="timing" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
-                <TextBlock Text="Localised restart strings" Style="{StaticResource SectionHeaderStyle}" />
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Localised restart strings" Style="{StaticResource SectionHeaderTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="restart" Click="OnHelpClick" AutomationProperties.Name="More about Localised restart strings" ToolTipService.ToolTip="More about Localised restart strings" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}" Padding="16,12,16,12">
                     <StackPanel Spacing="4">
                         <TextBlock x:Name="RestartStringsInfo" Style="{StaticResource RowTitleStyle}" />
                         <StackPanel x:Name="RestartStringsList" />
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="restart" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
+
+                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
+                    <TextBlock Text="Backup" Style="{StaticResource SectionHeaderTextStyle}" />
+                </StackPanel>
+                <Border Style="{StaticResource CardStyle}">
+                    <Grid Style="{StaticResource RowStyle}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Back up or restore the configuration" Style="{StaticResource RowTitleStyle}" />
+                            <TextBlock Text="All settings and devices in one file. It includes the pairing keys of your devices, so keep it private." Style="{StaticResource RowDescriptionStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Back up..." VerticalAlignment="Center" Click="OnBackupClick" />
+                        <Button Grid.Column="2" Content="Restore..." VerticalAlignment="Center" Click="OnRestoreClick" />
+                    </Grid>
+                </Border>
             </StackPanel>
         </Grid>
     </ScrollViewer>

@@ -495,6 +495,10 @@ bool Preferences::isInitialised(void)
 {
 	return initialised_;
 }
+void Preferences::setConfigurationFile(std::wstring configuration_file_name)
+{
+	configuration_file_ = tools::widen(data_path_) + configuration_file_name;
+}
 std::string Preferences::getAsString(void)
 {
 	return json_string_;
@@ -635,11 +639,12 @@ bool Preferences::Preferences::writeToDisk(void)
 	if (!prefs.empty())
 	{
 		std::ofstream i(configuration_file_.c_str());
-		if (i.is_open())
-		{
-			i << std::setw(4) << prefs << std::endl;
-		}
+		if (!i.is_open())
+			return false;
+		i << std::setw(4) << prefs << std::endl;
 		i.close();
+		if (i.fail())
+			return false;
 	}
 	return true;
 }

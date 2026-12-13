@@ -6,7 +6,10 @@
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
             <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
-                <TextBlock Text="Remote streaming" Style="{StaticResource PageTitleStyle}" />
+                <StackPanel Style="{StaticResource PageTitlePanelStyle}">
+                    <TextBlock Text="Remote streaming" Style="{StaticResource PageTitleTextStyle}" />
+                    <Button Style="{StaticResource InfoButtonStyle}" Tag="streaming" Click="OnHelpClick" AutomationProperties.Name="More about Remote streaming" ToolTipService.ToolTip="More about Remote streaming" />
+                </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -53,7 +56,6 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <HyperlinkButton Content="What's this?" Tag="streaming" Style="{StaticResource HelpLinkStyle}" Click="OnHelpClick" />
             </StackPanel>
         </Grid>
     </ScrollViewer>

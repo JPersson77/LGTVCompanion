@@ -59,12 +59,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR lpCmdLine, int)
 		return 0;
 	}
 	// the topology option needs at least one device matched to a display
-	bool matched = false;
-	for (auto const& device : state.prefs.devices_)
-		if (!device.uniqueDeviceKey.empty())
-			matched = true;
-	if (!matched)
-		state.prefs.topology_support_ = false;
+	state.EnforceTopologyRule();
 
 	state.pendingUpdateCheck = show_updates;
 

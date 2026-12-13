@@ -38,7 +38,8 @@ class SessionWrapper {
 public:
 	WebOsClient client_;
 	Device device_;
-	bool topology_enabled_ = false;
+	bool topology_enabled_ = true;	// until the topology is known (a TV reported missing keeps this), the TV counts as part of it
+	bool topology_missing_ = false;	// the TV is gone from Windows (e.g. HDMI dropped): topology changes leave its power state alone
 	SessionWrapper(boost::asio::io_context& ioc, boost::asio::ssl::context& ctx, Device& dev, Logging& log) 
 		: client_(ioc, ctx, dev, log)
 	{
@@ -72,7 +73,7 @@ private:
 	bool												setHdmiInput(Event&, SessionWrapper&);
 	void												enableSession(std::vector<std::string>);
 	void												disableSession(std::vector<std::string>);
-	std::string											setTopology(std::vector<std::string>);
+	std::string											setTopology(std::vector<std::string>, std::vector<std::string> missing = {});
 	void												clearTopology(void);
 	std::string											loadSavedTopologyConfiguration(void);
 	void												saveTopologyConfiguration(void);
@@ -214,7 +215,7 @@ void Companion::Impl::disableSession(std::vector<std::string> device_names_or_id
 
 	}
 }
-std::string	Companion::Impl::setTopology(std::vector<std::string> device_names_or_ids){
+std::string	Companion::Impl::setTopology(std::vector<std::string> device_names_or_ids, std::vector<std::string> missing){
 	if (sessions_.size() == 0)
 		return "No devices configured";
 
@@ -223,25 +224,43 @@ std::string	Companion::Impl::setTopology(std::vector<std::string> device_names_o
 	std::string return_string;
 	for (auto& session : sessions_)
 	{
-		session->topology_enabled_ = false;
+		bool enabled = false;
 		if (device_names_or_ids.size() > 0)
 		{
 			for (auto& name_or_id : device_names_or_ids)
 			{
 				if (tools::tolower(session->device_.name) == tools::tolower(name_or_id) || tools::tolower(session->device_.id) == tools::tolower(name_or_id))
-					session->topology_enabled_ = true;
+					enabled = true;
 			}
 		}
+		session->topology_missing_ = false;
+		if (!enabled)
+		{
+			for (auto& name_or_id : missing)
+			{
+				if (tools::tolower(session->device_.name) == tools::tolower(name_or_id) || tools::tolower(session->device_.id) == tools::tolower(name_or_id))
+					session->topology_missing_ = true;
+			}
+		}
+		// a missing TV keeps its previous state, also in the saved topology
+		if (!session->topology_missing_)
+			session->topology_enabled_ = enabled;
 		return_string += session->device_.name;
 		return_string += ":";
-		return_string += session->topology_enabled_ ? "ON " : "OFF ";
+		if (session->topology_missing_)
+			return_string += "MISSING (power state unchanged) ";
+		else
+			return_string += session->topology_enabled_ ? "ON " : "OFF ";
 	}
 	return return_string;
 }
 void Companion::Impl::clearTopology(void){
 	prefs_.topology_support_ = false;
 	for (auto& session : sessions_)
-		session->topology_enabled_ = false;
+	{
+		session->topology_enabled_ = true;	// the topology is unknown again
+		session->topology_missing_ = false;
+	}
 }
 std::string	 Companion::Impl::loadSavedTopologyConfiguration(void){
 	std::wstring file = tools::widen(prefs_.data_path_);
@@ -601,6 +620,8 @@ void Companion::Impl::processEvent(Event& event, SessionWrapper& session)
 			case EVENT_SYSTEM_TOPOLOGY:
 				if (remote_client_connected_)
 					break;
+				if (session.topology_missing_)
+					break;
 				if (prefs_.topology_support_)
 					if (session.topology_enabled_)
 					{
@@ -863,10 +884,34 @@ void Companion::Impl::ipcCallback(std::wstring message, bool recursive)
 					WARNING_(daemon_number, "No active devices detected when verifying Windows Monitor Topology");
 					continue;
 				}
+				else if (topology_command == "unmatched")
+				{
+					std::string display_name;
+					for (size_t i = 4; i < nWords; i++)
+					{
+						if (!display_name.empty())
+							display_name += " ";
+						display_name += words[i];
+					}
+					WARNING_(daemon_number, "The active LG display \"%1%\" does not match any configured device. Please run the configuration guide in the global options", display_name);
+					continue;
+				}
 				else if (topology_command == "state")
 				{
+					// "state [active devices] [missing [missing devices]]". The daemon reports a TV as missing when
+					// Windows does not have it at all (e.g. HDMI dropped), and older daemons do not send the keyword
 					std::vector<std::string> devices = grabDevices(words, 4);
-					std::string device_state = setTopology(devices);
+					std::vector<std::string> missing_devices;
+					for (size_t i = 0; i < devices.size(); i++)
+					{
+						if (tools::tolower(devices[i]) == "missing")
+						{
+							missing_devices.assign(devices.begin() + i + 1, devices.end());
+							devices.resize(i);
+							break;
+						}
+					}
+					std::string device_state = setTopology(devices, missing_devices);
 					std::string log_message = "Monitor topology was changed - ";
 					if (device_state == "")
 						log_message += "no devices configured";

@@ -6,9 +6,102 @@
 #include <urlmon.h>
 #include <winevt.h>
 #include <nlohmann/json.hpp>
+#include <shobjidl.h>
 
 namespace helpers
 {
+	void ShowHelp(winrt::Windows::Foundation::IInspectable const& anchor, wchar_t const* title, wchar_t const* text,
+		wchar_t const* link_text, wchar_t const* link_url)
+	{
+		using namespace winrt::Microsoft::UI::Xaml;
+		using namespace winrt::Microsoft::UI::Xaml::Controls;
+		auto element = anchor.try_as<FrameworkElement>();
+		if (!element)
+			return;
+		StackPanel panel;
+		panel.Spacing(8);
+		panel.MaxWidth(420);
+		TextBlock heading;
+		heading.Text(title);
+		heading.Style(ResourceStyle(L"BodyStrongTextBlockStyle"));
+		panel.Children().Append(heading);
+		TextBlock body;
+		body.Text(text);
+		body.TextWrapping(TextWrapping::Wrap);
+		body.IsTextSelectionEnabled(true);
+		ScrollViewer scroll;
+		scroll.MaxHeight(360);
+		scroll.Padding({ 0, 0, 12, 0 });
+		scroll.Content(body);
+		panel.Children().Append(scroll);
+		if (link_text && link_url)
+		{
+			HyperlinkButton link;
+			link.Content(winrt::box_value(winrt::hstring(link_text)));
+			link.Padding({ 0, 0, 0, 0 });
+			std::wstring url = link_url;
+			link.Click([url](winrt::Windows::Foundation::IInspectable const&, RoutedEventArgs const&) { OpenLink(url); });
+			panel.Children().Append(link);
+		}
+		Flyout flyout;
+		flyout.Content(panel);
+		flyout.Placement(Controls::Primitives::FlyoutPlacementMode::BottomEdgeAlignedLeft);
+		flyout.ShowAt(element);
+	}
+	void AnimateVisibility(winrt::Microsoft::UI::Xaml::UIElement const& element)
+	{
+		using namespace winrt::Microsoft::UI::Composition;
+		using winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview;
+		using namespace std::chrono_literals;
+		Compositor compositor = ElementCompositionPreview::GetElementVisual(element).Compositor();
+		ElementCompositionPreview::SetIsTranslationEnabled(element, true);
+
+		ScalarKeyFrameAnimation fade_in = compositor.CreateScalarKeyFrameAnimation();
+		fade_in.Target(L"Opacity");
+		fade_in.InsertKeyFrame(0.0f, 0.0f);
+		fade_in.InsertKeyFrame(1.0f, 1.0f);
+		fade_in.Duration(200ms);
+		Vector3KeyFrameAnimation slide_in = compositor.CreateVector3KeyFrameAnimation();
+		slide_in.Target(L"Translation");
+		slide_in.InsertKeyFrame(0.0f, { 0.0f, -12.0f, 0.0f });
+		slide_in.InsertKeyFrame(1.0f, { 0.0f, 0.0f, 0.0f });
+		slide_in.Duration(250ms);
+		CompositionAnimationGroup show = compositor.CreateAnimationGroup();
+		show.Add(fade_in);
+		show.Add(slide_in);
+		ElementCompositionPreview::SetImplicitShowAnimation(element, show);
+
+		ScalarKeyFrameAnimation fade_out = compositor.CreateScalarKeyFrameAnimation();
+		fade_out.Target(L"Opacity");
+		fade_out.InsertKeyFrame(1.0f, 0.0f);
+		fade_out.Duration(150ms);
+		ElementCompositionPreview::SetImplicitHideAnimation(element, fade_out);
+	}
+	std::wstring PickConfigurationFile(HWND owner, bool save)
+	{
+		std::wstring result;
+		winrt::com_ptr<IFileDialog> dialog;
+		if (FAILED(CoCreateInstance(save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(dialog.put()))))
+			return result;
+		COMDLG_FILTERSPEC filters[] = { { L"LGTV Companion configuration", L"*.json" }, { L"All files", L"*.*" } };
+		dialog->SetFileTypes(2, filters);
+		dialog->SetDefaultExtension(L"json");
+		DWORD options = 0;
+		dialog->GetOptions(&options);
+		dialog->SetOptions(options | FOS_FORCEFILESYSTEM | (save ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST));
+		if (save)
+			dialog->SetFileName(L"LGTV Companion configuration.json");
+		if (FAILED(dialog->Show(owner)))
+			return result;
+		winrt::com_ptr<IShellItem> item;
+		PWSTR path = nullptr;
+		if (SUCCEEDED(dialog->GetResult(item.put())) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path)
+		{
+			result = path;
+			CoTaskMemFree(path);
+		}
+		return result;
+	}
 	std::wstring WindowTitle()
 	{
 		std::wstring title = APPNAME; title += L" v"; title += APP_VERSION;

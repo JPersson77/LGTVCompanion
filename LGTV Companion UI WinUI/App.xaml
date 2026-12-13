@@ -61,9 +61,54 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="HorizontalAlignment" Value="Right" />
             </Style>
-            <Style x:Key="HelpLinkStyle" TargetType="HyperlinkButton" BasedOn="{StaticResource DefaultHyperlinkButtonStyle}">
-                <Setter Property="Padding" Value="4,2,4,2" />
-                <Setter Property="Margin" Value="-4,8,0,0" />
+            <!-- A settings card that opens: the header shows the main setting, the content the rest.
+                 The content rows use SubRowStyle and RowDividerStyle, like the rows of a card. -->
+            <Style x:Key="SettingsExpanderStyle" TargetType="Expander">
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="0" />
+            </Style>
+            <Style x:Key="ExpanderHeaderStyle" TargetType="Grid">
+                <Setter Property="Padding" Value="0,12,0,12" />
+                <Setter Property="ColumnSpacing" Value="16" />
+            </Style>
+
+            <!-- A breadcrumb bar in place of the page title, for pages below Devices -->
+            <Style x:Key="PageBreadcrumbStyle" TargetType="BreadcrumbBar">
+                <Setter Property="Margin" Value="0,0,0,16" />
+            </Style>
+
+            <!-- A page title or a section header with an (i) button that shows the help of that part -->
+            <Style x:Key="PageTitlePanelStyle" TargetType="StackPanel">
+                <Setter Property="Orientation" Value="Horizontal" />
+                <Setter Property="Spacing" Value="6" />
+                <Setter Property="Margin" Value="0,0,0,16" />
+            </Style>
+            <Style x:Key="PageTitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="SectionHeaderPanelStyle" TargetType="StackPanel">
+                <Setter Property="Orientation" Value="Horizontal" />
+                <Setter Property="Spacing" Value="2" />
+                <Setter Property="Margin" Value="0,20,0,4" />
+            </Style>
+            <Style x:Key="SectionHeaderTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="InfoButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="6" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="ContentTemplate">
+                    <Setter.Value>
+                        <DataTemplate>
+                            <FontIcon Glyph="&#xE946;" FontSize="14" Foreground="{ThemeResource AccentFillColorDefaultBrush}" />
+                        </DataTemplate>
+                    </Setter.Value>
+                </Setter>
             </Style>
         </ResourceDictionary>
     </Application.Resources>

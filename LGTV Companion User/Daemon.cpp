@@ -818,28 +818,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 			int result = verifyTopology();
 
-			if (result == TOPOLOGY_OK)
+			// The state is sent also when no LG TV is active (TVs that are not active are reported as inactive or
+			// missing) and when an active LG TV matches no configured device (it is reported as unmatched, which is
+			// a warning: the feature stays on, and a configured TV whose device key is stale is reported as missing)
+			if (result == TOPOLOGY_OK || result == TOPOLOGY_UNDETERMINED || result == TOPOLOGY_ERROR)
 			{
 				PostMessage(hWnd, APP_DISPLAYCHANGE, NULL, NULL);
-			}
-			else if (result == TOPOLOGY_UNDETERMINED)
-			{
-				log(L"Warning! No active devices detected when verifying Windows Monitor Topology.");
-				communicateWithService(L"topology undetermined", false);
-				//				Prefs.AdhereTopology = false;
 			}
 			else if (result == TOPOLOGY_OK_DISABLE)
 			{
 				Prefs.topology_support_ = false;
-			}
-			else if (result == TOPOLOGY_ERROR)
-			{
-				Prefs.topology_support_ = false;
-				communicateWithService(L"topology invalid",false);
-
-				std::wstring s = L"A change to the system has invalidated the monitor topology configuration and the feature has been disabled. "
-					"Please run the configuration guide in the global options to ensure correct operation.";
-				log(s);
 			}
 			return 0;
 		}break;
@@ -1300,27 +1288,102 @@ bool checkDisplayTopology(void)
 	if (Prefs.devices_.size() == 0)
 		return false;
 	std::vector<DisplayInfo> displays = queryDisplays();
+	std::vector<bool> device_active(Prefs.devices_.size(), false);
 
 	if (displays.size() > 0)
 	{
 		for (auto& disp : displays)
 		{
-			for (auto& dev : Prefs.devices_)
+			bool match = false;
+			for (size_t i = 0; i < Prefs.devices_.size(); i++)
 			{
 				std::string ActiveDisplay = tools::tolower(tools::narrow(disp.target.monitorDevicePath));
-				std::string DeviceString = tools::tolower(dev.uniqueDeviceKey);
+				std::string DeviceString = tools::tolower(Prefs.devices_[i].uniqueDeviceKey);
 				if(DeviceString != "")
 				{
 					if (ActiveDisplay == DeviceString)
 					{
-						top += tools::widen(dev.id);
+						top += tools::widen(Prefs.devices_[i].id);
 						top += L" ";
+						device_active[i] = true;
+						match = true;
 					}
 				}
 			}
+			if (!match)
+			{
+				std::wstring name = disp.target.monitorFriendlyDeviceName;
+				size_t pos;
+				while ((pos = name.find(L" -")) != std::wstring::npos) // the service splits messages into commands at " -"
+					name.replace(pos, 2, L" ");
+				log(L"Warning! The active LG display \"" + name + L"\" does not match any configured device.");
+				communicateWithService(L"topology unmatched " + name, false);
+			}
 		}
 	}
+
+	// A configured TV that is not active is inactive (OFF) when Windows has its target available, and missing
+	// (no action) when it is not, e.g. when the TV dropped HDMI. A TV without a device key is OFF, as before.
+	std::vector<std::string> available;
+	if (queryAvailableTargets(available))
+	{
+		std::wstring missing;
+		for (size_t i = 0; i < Prefs.devices_.size(); i++)
+		{
+			std::string DeviceString = tools::tolower(Prefs.devices_[i].uniqueDeviceKey);
+			if (device_active[i] || DeviceString == "")
+				continue;
+			if (std::find(available.begin(), available.end(), DeviceString) == available.end())
+			{
+				missing += tools::widen(Prefs.devices_[i].id);
+				missing += L" ";
+			}
+		}
+		if (!missing.empty())
+		{
+			top += L"missing ";
+			top += missing;
+		}
+	}
+	else
+		log(L"Warning! Could not query the display targets. TVs that are not active are treated as inactive.");
+
 	communicateWithService(top, false);
+	return true;
+}
+
+// get the device paths (lower case) of all display targets that Windows has available, active or not
+bool queryAvailableTargets(std::vector<std::string>& device_paths)
+{
+	UINT32 path_count = 0, mode_count = 0;
+	std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+	std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+	LONG result = ERROR_INSUFFICIENT_BUFFER;
+
+	while (result == ERROR_INSUFFICIENT_BUFFER)
+	{
+		if (GetDisplayConfigBufferSizes(QDC_ALL_PATHS, &path_count, &mode_count) != ERROR_SUCCESS)
+			return false;
+		paths.resize(path_count);
+		modes.resize(mode_count);
+		result = QueryDisplayConfig(QDC_ALL_PATHS, &path_count, paths.data(), &mode_count, modes.data(), NULL);
+	}
+	if (result != ERROR_SUCCESS)
+		return false;
+	paths.resize(path_count);
+
+	for (auto& p : paths)
+	{
+		if (!p.targetInfo.targetAvailable)
+			continue;
+		DISPLAYCONFIG_TARGET_DEVICE_NAME name = {};
+		name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+		name.header.size = sizeof(name);
+		name.header.adapterId = p.targetInfo.adapterId;
+		name.header.id = p.targetInfo.id;
+		if (DisplayConfigGetDeviceInfo(&name.header) == ERROR_SUCCESS)
+			device_paths.push_back(tools::tolower(tools::narrow(name.monitorDevicePath)));
+	}
 	return true;
 }
 

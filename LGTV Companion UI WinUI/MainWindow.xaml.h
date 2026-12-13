@@ -10,6 +10,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		void OnPaneToggleRequested(Microsoft::UI::Xaml::Controls::TitleBar const&, Windows::Foundation::IInspectable const&);
 		void OnBackRequested(Microsoft::UI::Xaml::Controls::TitleBar const&, Windows::Foundation::IInspectable const&);
 		void OnSelectionChanged(Microsoft::UI::Xaml::Controls::NavigationView const&, Microsoft::UI::Xaml::Controls::NavigationViewSelectionChangedEventArgs const&);
+		void OnItemInvoked(Microsoft::UI::Xaml::Controls::NavigationView const&, Microsoft::UI::Xaml::Controls::NavigationViewItemInvokedEventArgs const&);
 		fire_and_forget OnApplyClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 		fire_and_forget OnDiscardClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 		void OnUpdateClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
@@ -18,6 +19,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		void Navigate(std::wstring const& page, int parameter, bool reload = false);
 		void ReloadCurrentPage();
 		void UpdateChangesBar();
+		void SaveWindowState();
 		Windows::Foundation::IAsyncOperation<bool> ApplyAsync();
 		fire_and_forget CheckVersionAsync();
 		fire_and_forget OnClosing(Microsoft::UI::Windowing::AppWindow const&, Microsoft::UI::Windowing::AppWindowClosingEventArgs const&);

@@ -52,9 +52,8 @@ namespace winrt::LGTVCompanionUI::implementation
 	}
 	void RemoteStreamingPage::OnToggled(IInspectable const&, RoutedEventArgs const&) { Commit(); }
 	void RemoteStreamingPage::OnSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) { Commit(); }
-	fire_and_forget RemoteStreamingPage::OnHelpClick(IInspectable const&, RoutedEventArgs const&)
+	void RemoteStreamingPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		auto strong = get_strong();
-		co_await dialogs::MessageAsync(XamlRoot(), L"Remote streaming", strings::HelpRemoteStreaming);
+		helpers::ShowHelp(sender, L"Remote streaming", strings::HelpRemoteStreaming);
 	}
 }
