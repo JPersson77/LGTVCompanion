@@ -935,6 +935,25 @@ mod tests {
             }
         );
         assert!(error_json(&["-request_with_param", "a/b"]).contains("Missing argument."));
+        // Command names are case-insensitive, their arguments are passed on unchanged
+        assert_eq!(
+            parse(&["-REQUEST_with_PARAM", "Audio/SetVolume", "{\"Volume\":5}"])
+                .unwrap()
+                .command,
+            Command::Request {
+                uri: "Audio/SetVolume".into(),
+                payload: Some(json!({ "Volume": 5 })),
+            }
+        );
+        assert_eq!(
+            parse(&["-Settings_Picture", "{\"BackLight\":\"x\"}"])
+                .unwrap()
+                .command,
+            Command::LunaSetSystemSettings {
+                category: "picture".into(),
+                settings: json!({ "BackLight": "x" })
+            }
+        );
     }
 
     #[test]
@@ -967,6 +986,20 @@ mod tests {
             preset("flat")
         );
         assert!(error_json(&["-set_curve_preset", "FLAT"]).contains(r#""ValidArgs":"Flat 1 2 3""#));
+        // C++ accepts 0, flat and Flat (but not FLAT), and 1-3
+        for flat in ["0", "flat"] {
+            assert_eq!(
+                parse(&["-set_curve_preset", flat]).unwrap().command,
+                preset("flat")
+            );
+        }
+        for n in ["1", "2", "3"] {
+            assert_eq!(
+                parse(&["-set_curve_preset", n]).unwrap().command,
+                preset(&format!("curvature{n}"))
+            );
+        }
+        assert!(error_json(&["-set_curve_preset", "4"]).contains("Invalid argument."));
         assert_eq!(
             parse(&["-adjust_curve_preset", "1", "150"])
                 .unwrap()
@@ -1027,6 +1060,10 @@ mod tests {
             Command::LunaSetSystemSetting { .. }
         ));
         assert!(error_json(&["-backlight"]).contains("Missing argument."));
+        // Commandline.md lists the arcperapp values with a leading "_" (_21x9), but the
+        // settings table, and so C++, accepts them without it
+        assert!(parse(&["-arcperapp", "21x9"]).is_ok());
+        assert!(error_json(&["-arcperapp", "_21x9"]).contains("Invalid argument."));
     }
 
     /// Every table entry parses with a valid argument (catches table changes on merge).

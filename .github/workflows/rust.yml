@@ -1,0 +1,101 @@
+name: Rust
+
+# Rust port (branch next): fmt, clippy, tests on Windows, Linux and macOS, plus test
+# binaries. Started by hand: gh workflow run rust.yml --ref next
+on:
+  workflow_dispatch:
+  # GitHub accepts manual runs of a workflow that is not on the default branch only after
+  # it has run once, so it also runs when this file changes on next.
+  push:
+    branches: [next]
+    paths: ['.github/workflows/rust.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update Rust
+        run: |
+          rustup update --no-self-update stable
+          rustup component add rustfmt
+      - run: cargo fmt --all -- --check
+
+  test:
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, artifact: true }
+          - { name: linux-x64, os: ubuntu-latest, artifact: true }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, artifact: true }
+          - { name: macos-arm64, os: macos-latest, artifact: false }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update Rust
+        run: |
+          rustup update --no-self-update stable
+          rustup component add clippy
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Uses only loopback, never a real TV (real-TV tests are #[ignore]).
+      - run: cargo test --workspace
+
+      # Test binaries, kept 14 days; not a release (plan.md decision M9).
+      - name: Build release binaries
+        if: matrix.artifact
+        run: cargo build --release -p lgtv-cli
+      - name: Pack (Windows)
+        if: matrix.artifact && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/lgtvcli.exe, target/release/lgtvcliw.exe dist/
+      - name: Pack (Linux)
+        if: matrix.artifact && runner.os == 'Linux'
+        # tar keeps the executable bit, which the artifact zip would lose
+        run: |
+          mkdir -p dist
+          tar -czf dist/lgtvcli-${{ matrix.name }}.tar.gz -C target/release lgtvcli
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.artifact
+        with:
+          name: lgtvcli-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Compile check only: there is no Windows ARM64 runner here to run the tests on.
+  windows-arm64:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update Rust
+        run: |
+          rustup update --no-self-update stable
+          rustup target add aarch64-pc-windows-msvc
+      # ring's C code needs clang for ARM64 Windows; the runner has LLVM installed.
+      - name: Put clang on PATH
+        shell: pwsh
+        run: '"C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append'
+      - run: cargo build --workspace --all-targets --target aarch64-pc-windows-msvc

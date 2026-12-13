@@ -10,9 +10,10 @@ const CONFIG: &str = r#"{
         "Name": "[LG] webOS TV OLED42C2", "IP": "192.168.1.10",
         "MAC": ["a8:23:fe:01:02:03"], "SessionKey": ""
     },
-    "Device2": { "Name": "Bedroom", "IP": "192.168.1.11", "SessionKey": "" },
+    "Device2": { "Name": "Bedroom", "IP": "192.168.1.11", "SessionKey": "", "Enabled": false },
     "LGTV Companion": { "Version": 3 }
 }"#;
+// Device2 is disabled: the CLI still targets it, as C++ does (plan.md §4).
 
 // No device has a pairing key, so every TV command fails at once without network
 // (plan.md decision M8); the output still shows which devices were selected.
@@ -21,6 +22,11 @@ const NO_KEY: &str =
 
 /// Run lgtvcli with `config` as the config file contents (None = no file).
 fn run(config: Option<&str>, args: &[&str]) -> String {
+    run_program(env!("CARGO_BIN_EXE_lgtvcli"), config, args)
+}
+
+/// Run `program` (lgtvcli or lgtvcliw) with `config` as the config file contents.
+fn run_program(program: &str, config: Option<&str>, args: &[&str]) -> String {
     static COUNTER: AtomicUsize = AtomicUsize::new(0);
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir =
@@ -31,7 +37,7 @@ fn run(config: Option<&str>, args: &[&str]) -> String {
     if let Some(contents) = config {
         std::fs::write(&path, contents).unwrap();
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_lgtvcli"))
+    let output = Command::new(program)
         .args(args)
         .env("LGTVC_CONFIG", &path)
         .output()
@@ -42,6 +48,24 @@ fn run(config: Option<&str>, args: &[&str]) -> String {
 
 fn cli(args: &[&str]) -> String {
     run(Some(CONFIG), args)
+}
+
+// lgtvcliw (Windows subsystem, no console) writes the same output when it is captured,
+// e.g. by a script or a redirect (plan.md decision M9).
+#[test]
+fn windowless_program_output_can_be_captured() {
+    let windowless = |config: Option<&str>, args: &[&str]| {
+        run_program(env!("CARGO_BIN_EXE_lgtvcliw"), config, args)
+    };
+    for args in [
+        &["-button", "INFO", "Device2"][..],
+        &["-of", "-poweron", "-ok", "error", "-mute"][..],
+        &["-volume", "abc"][..],
+    ] {
+        assert_eq!(windowless(Some(CONFIG), args), cli(args));
+    }
+    assert_eq!(windowless(None, &["-poweron"]), run(None, &["-poweron"]));
+    assert!(windowless(Some(CONFIG), &[]).starts_with("LGTV Companion CLI v"));
 }
 
 #[test]
@@ -77,6 +101,7 @@ fn config_errors() {
 
 #[test]
 fn device_selection() {
+    // all devices, including the disabled Device2
     assert_eq!(
         cli(&["-button", "INFO"]),
         format!("{{\"Device1\":{NO_KEY},\"Device2\":{NO_KEY}}}\n")

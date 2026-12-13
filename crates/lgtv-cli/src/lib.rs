@@ -1,5 +1,10 @@
 //! lgtvcli: command-line tool for LG webOS TVs, compatible with `LGTVcli.exe`
 //! (`Docs/Commandline.md`).
+//!
+//! The whole CLI lives in this library; the two programs `lgtvcli` and `lgtvcliw`
+//! (`src/programs/`, not Rust's usual `src/bin/`, which the repo's .gitignore
+//! excludes) only call [`main`]. Like one static library linked into two .exe
+//! projects that differ only in /SUBSYSTEM (plan.md decision M9).
 
 mod executor;
 mod neighbour;
@@ -17,14 +22,17 @@ use std::io::Write;
 
 // PORT-NOTE: the C++ CLI always exits with 0, also on errors. Kept, except for the new
 // `-setup` (exit code 1 when nothing was saved; plan.md decision 2026-12-11).
-// PORT-NOTE: C++ calls SetThreadExecutionState(ES_AWAYMODE_REQUIRED) while running
-// (Windows only); not ported yet (Windows per-OS module, milestone M9).
+// PORT-NOTE: C++ calls SetThreadExecutionState(ES_AWAYMODE_REQUIRED | ES_CONTINUOUS)
+// while running (Windows only). Not ported: it only matters on PCs with away mode
+// enabled, which is off by default (plan.md decision M9).
 //
-// `#[tokio::main]` starts one async runtime for the whole run and runs `main` on it,
-// like creating a boost::asio io_context and calling run() on the main thread.
+// `#[tokio::main]` starts one async runtime for the whole run and runs this function on
+// it, like creating a boost::asio io_context and calling run() on the main thread. It
+// works on any function, not just the program's `main`; callers see a plain `fn main()`.
 // "current_thread": everything runs on this one thread; tasks take turns at `.await`.
+/// The CLI's entry point: reads the process arguments, runs them, exits the process.
 #[tokio::main(flavor = "current_thread")]
-async fn main() {
+pub async fn main() {
     // `args_os` + lossy conversion: never panics on non-UTF-8 arguments.
     let args: Vec<String> = std::env::args_os()
         .map(|a| a.to_string_lossy().into_owned())

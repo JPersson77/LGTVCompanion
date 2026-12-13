@@ -3,9 +3,19 @@ name = "lgtv-cli"
 version = "0.1.0"
 edition = "2024"
 
+# The CLI is a library (src/lib.rs) with two programs (plan.md decision M9):
+# lgtvcli, and lgtvcliw (no console window on Windows; shipped only there).
+[lib]
+name = "lgtv_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "lgtvcli"
-path = "src/main.rs"
+path = "src/programs/lgtvcli.rs"
+
+[[bin]]
+name = "lgtvcliw"
+path = "src/programs/lgtvcliw.rs"
 
 [dependencies]
 lgtv-core = { path = "../lgtv-core" }
