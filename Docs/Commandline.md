@@ -378,7 +378,7 @@ The following endpoints are used to query information from WebOS devices, using 
 		tv/getExternalInputList 
 		system.launcher/getAppState 
 		system/getSystemInfo 
-		com.webos.service.update/getCurrentSWInformation 
+		com.webos.service.update/getCurrentSWInformation (newer firmware returns "401 insufficient permissions")
 		com.webos.applicationManager/listLaunchPoints 
 		com.webos.applicationManager/listApps 
 		com.webos.service.appstatus/getAppStatus 
