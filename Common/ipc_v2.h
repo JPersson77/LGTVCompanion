@@ -5,6 +5,8 @@
 #include <thread>
 #include <mutex>
 #include <array>
+#include <atomic>
+#include <memory>
 #include <boost/asio.hpp>
 #include <boost/asio/windows/stream_handle.hpp>
 
@@ -76,8 +78,8 @@ private:
 	void (*callback_)(std::wstring, LPVOID) = nullptr;
 	LPVOID object_ = nullptr;
 	std::atomic<bool> reconnect_{ false };
+	std::atomic<bool> connected_{ false };
 
-	HANDLE raw_ = INVALID_HANDLE_VALUE;
 	std::array<wchar_t, 1024> buffer_{};
-	bool running_ = false;
+	std::atomic<bool> running_{ false };
 };

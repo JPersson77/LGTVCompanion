@@ -197,31 +197,28 @@ IpcClient2::~IpcClient2()
 }
 bool IpcClient2::terminate()
 {
-	if (!running_) 
+	if (!running_.exchange(false))
 		return false;
 
-	running_ = false;
 
-	// Cancel all async ops 
-	if (stream_.is_open())
-	{
-		stream_.close();
-		raw_ = INVALID_HANDLE_VALUE;
-	}
-
-	work_.reset();
-	io_.stop();
-	if (io_thread_.joinable()) 
-		io_thread_.join();
-
-	if (connect_thread_.joinable()) 
+	if (connect_thread_.joinable())
 		connect_thread_.join();
+
+	boost::asio::post(io_, [this] {
+		connected_ = false;
+		boost::system::error_code ignored;
+		if (stream_.is_open())
+			stream_.close(ignored);
+		});
+	work_.reset();
+	if (io_thread_.joinable())
+		io_thread_.join();
 	return true;
 }
 void IpcClient2::connect_loop()
 {
 	while (running_) {
-		raw_ = CreateFileW(
+		HANDLE h = CreateFileW(
 			name_.c_str(),
 			GENERIC_READ | GENERIC_WRITE,
 			0,
@@ -230,7 +227,7 @@ void IpcClient2::connect_loop()
 			FILE_FLAG_OVERLAPPED,
 			nullptr);
 
-		if (raw_ == INVALID_HANDLE_VALUE)
+		if (h == INVALID_HANDLE_VALUE)
 		{
 			DWORD err = GetLastError();
 			if (err == ERROR_PIPE_BUSY) {
@@ -243,14 +240,14 @@ void IpcClient2::connect_loop()
 		}
 		else {
 			// Connected
-			boost::asio::post(io_, [this] {
+			boost::asio::post(io_, [this, h] {
 				if (!running_)
 				{
-					CloseHandle(raw_);
-					raw_ = INVALID_HANDLE_VALUE;
+					CloseHandle(h);
 					return;
 				}
-				stream_.assign(raw_);
+				stream_.assign(h);
+				connected_ = true;
 				start_read();
 				});
 
@@ -273,13 +270,11 @@ void IpcClient2::start_read()
 		[this](const boost::system::error_code& ec, std::size_t bytes)
 		{
 			if (ec) {
-				// Cancel all async ops 
+				connected_ = false;
+				boost::system::error_code ignored;
 				if (stream_.is_open())
-				{
-					stream_.close();
-					raw_ = INVALID_HANDLE_VALUE;
-				}
-				
+					stream_.close(ignored);
+
 				if(running_)
 					reconnect_.store(true);
 				return;
@@ -294,17 +289,16 @@ void IpcClient2::start_read()
 }
 bool IpcClient2::send(const std::wstring msg)
 {
-    if (!running_ || raw_ == INVALID_HANDLE_VALUE)
-        return false;
+	if (!running_ || !connected_)
+		return false;
 
-    DWORD written = 0;
-    BOOL ok = WriteFile(
-        raw_,
-        msg.data(),
-        (DWORD)(msg.size() * sizeof(wchar_t)),
-        &written,
-        nullptr);
-
-    return ok == TRUE;
+	auto buffer = std::make_shared<std::wstring>(msg);
+	boost::asio::post(io_, [this, buffer] {
+		if (!stream_.is_open())
+			return;
+		boost::system::error_code ignored;
+		boost::asio::write(stream_, boost::asio::buffer(buffer->data(), buffer->size() * sizeof(wchar_t)), ignored);
+		});
+	return true;
 }
 
