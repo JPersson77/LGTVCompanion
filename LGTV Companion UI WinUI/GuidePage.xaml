@@ -38,7 +38,18 @@
     </Page.Resources>
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <!-- Devices > Configuration guide -->
                 <BreadcrumbBar x:Name="Crumbs" Style="{StaticResource PageBreadcrumbStyle}" Margin="0,0,0,4" ItemClicked="OnCrumbClicked">
                 <BreadcrumbBar.Resources>
@@ -61,7 +72,7 @@
                         <StackPanel Grid.Column="1" Spacing="8">
                             <TextBlock Text="Prepare the TV" Style="{StaticResource GuideStepTitleStyle}" />
                             <TextBlock Text="Power on the TV and connect it to your local network, with Wi-Fi or a cable." Style="{StaticResource GuideTextStyle}" />
-                            <TextBlock Text="Turn on waking the TV over the network. This is needed with a cable too. On the TV, open the settings with the cog button of the remote:" Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Text="Allow the TV to be turned on over the network. This is needed even with a cable connection. Press the settings (cog) button on the remote and go to:" Style="{StaticResource GuideTextStyle}" />
                             <Border Style="{StaticResource GuideSampleStyle}">
                                 <StackPanel Spacing="12">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -73,21 +84,13 @@
                                             <ColumnDefinition Width="120" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="C1, C2, C3, C4" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" />
+                                        <TextBlock Text="Recent models:" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" TextWrapping="Wrap"><Run Text="All Settings" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="General" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="Devices" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="External Devices" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="TV On With Mobile" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="Turn on via Wi&#x2011;Fi" FontWeight="SemiBold" /></TextBlock>
-                                    </Grid>
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="120" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="CX" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" TextWrapping="Wrap"><Run Text="All Settings" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="Connection" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="Mobile Connection Management" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="TV On with Mobile" /><Run Text="  &#x203A;  " Foreground="{ThemeResource TextFillColorTertiaryBrush}" /><Run Text="Turn On via Wi&#x2011;Fi" FontWeight="SemiBold" /></TextBlock>
                                     </Grid>
                                 </StackPanel>
                             </Border>
-                            <TextBlock Text="In the administration pages of your router, give the TV a static DHCP lease, so that it always gets the same IP address." Style="{StaticResource GuideTextStyle}" />
-                            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="Set the automatic power off of the TV to a long time, for example 8 hours, so that it does not interfere with LGTV Companion. On a C2: All Settings, General, OLED Care, Device Self-Care, Energy Saving, Auto Power off." />
+                            <TextBlock Text="In the administration pages of your router, give the TV a fixed IP address (a DHCP reservation), so that its address never changes." Style="{StaticResource GuideTextStyle}" />
+                            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="Set the TV's own automatic power off to a long time, for example 8 hours, so that the TV does not turn itself off while you use the PC. Go to: All Settings &#x203A; General &#x203A; OLED Care &#x203A; Device Self-Care &#x203A; Energy Saving &#x203A; Auto Power Off." />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -129,8 +132,8 @@
                             <TextBlock Text="3" Style="{StaticResource GuideBadgeTextStyle}" />
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="8">
-                            <TextBlock Text="Check the device" Style="{StaticResource GuideStepTitleStyle}" />
-                            <TextBlock Text="Each TV is a card. Leave Automatically manage turned on: LGTV Companion then reacts to the power events of the PC (shutdown, restart, sleep, resume and idle) for that TV." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Text="Check the settings" Style="{StaticResource GuideStepTitleStyle}" />
+                            <TextBlock Text="Each TV is shown as a card. Leave 'Automatically manage' turned on and LGTV Companion will react to the power events of the PC (shutdown, restart, sleep, resume and idle) for that TV." Style="{StaticResource GuideTextStyle}" />
                             <Border Style="{StaticResource GuideSampleStyle}">
                                 <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
                                     <Border Style="{StaticResource CardStyle}" Width="760">
@@ -163,8 +166,8 @@
                                     </Border>
                                 </Viewbox>
                             </Border>
-                            <TextBlock Text="Select the card to open the settings of that TV: its addresses, how it is woken over the network and its HDMI input. The default wake-on-LAN method works for most networks. If the TV has trouble powering on, try the other methods." Style="{StaticResource GuideTextStyle}" />
-                            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="The (i) buttons next to the titles explain the options of that part of the page." />
+                            <TextBlock Text="Select the card to open the settings of that TV: its addresses, how it is woken over the network and its HDMI input. The automatic Wake-on-LAN method works for most networks. If the TV has trouble powering on, try the other methods." Style="{StaticResource GuideTextStyle}" />
+                            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="The &quot;Learn more&quot; links in the descriptions explain the options of that part of the page." />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -202,7 +205,7 @@
                                     </Border>
                                 </Viewbox>
                             </Border>
-                            <TextBlock Text="The first time, the TV shows a pairing prompt. Accept it with the remote." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Text="After you apply, the TV shows a pairing prompt the first time. Accept it with the remote." Style="{StaticResource GuideTextStyle}" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -217,8 +220,8 @@
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="8">
                             <TextBlock Text="Test it" Style="{StaticResource GuideStepTitleStyle}" />
-                            <TextBlock Text="On the card of the TV, select Test. The TV powers off, and powers on again when you select OK. Test, Turn on and Turn off are available when there are no changes waiting to be applied." Style="{StaticResource GuideTextStyle}" />
-                            <TextBlock Text="That is all. You can close this window: the service keeps running in the background." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Text="On the card of the TV, select Test. The TV powers off, and powers on again when you select OK, or press the Enter key. Test, Turn on and Turn off are available when there are no changes waiting to be applied." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Text="That's all folks! You can close this window and the service keeps running in the background." Style="{StaticResource GuideTextStyle}" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -245,7 +248,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#x2022;" Style="{StaticResource GuideTextStyle}" />
-                                <TextBlock Grid.Column="1" Text="Turn on via Wi-Fi must be turned on in the TV, with Wi-Fi and with a cable. See step 1." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Grid.Column="1" Text="Turn on via Wi-Fi must be turned on in the TV, even when it is connected with a cable. See step 1." Style="{StaticResource GuideTextStyle}" />
                             </Grid>
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -253,7 +256,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#x2022;" Style="{StaticResource GuideTextStyle}" />
-                                <TextBlock Grid.Column="1" Text="With Wi-Fi, some TVs also need Quickstart+ (models up to 2021) or Always ready (models from 2022) turned on, and HDD Eco mode turned off, so that the network adapter stays active." Style="{StaticResource GuideTextStyle}" />
+                                <TextBlock Grid.Column="1" Text="Some TVs also need Quickstart+ (models up to 2021) or Always ready (models from 2022) turned on, and HDD Eco mode turned off, so that the network adapter stays active." Style="{StaticResource GuideTextStyle}" />
                             </Grid>
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -261,7 +264,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#x2022;" Style="{StaticResource GuideTextStyle}" />
-                                <TextBlock Grid.Column="1" Text="Check the IP address and the MAC address of the device, and try another wake-on-LAN method. Try Device IP address first." Style="{StaticResource GuideTextStyle}" />
+                                <TextBlock Grid.Column="1" Text="Check the IP address and the MAC address of the device, and try another wake-on-LAN method." Style="{StaticResource GuideTextStyle}" />
                             </Grid>
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -269,7 +272,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#x2022;" Style="{StaticResource GuideTextStyle}" />
-                                <TextBlock Grid.Column="1" Text="Check that your network does not drop wake-on-LAN broadcasts." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Grid.Column="1" Text="Check that your network does not block Wake-on-LAN broadcasts. Some mesh Wi-Fi systems and managed switches do." Style="{StaticResource GuideTextStyle}" />
                             </Grid>
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -324,7 +327,7 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="&#x2022;" Style="{StaticResource GuideTextStyle}" />
-                                <TextBlock Grid.Column="1" Text="The TV may not be paired yet. Remove the device, select Apply, then add it again to pair it again." Style="{StaticResource GuideTextStyle}" />
+                            <TextBlock Grid.Column="1" Text="The TV may not be paired. Remove the device, select Apply, then add it back and accept the pairing prompt on the TV." Style="{StaticResource GuideTextStyle}" />
                             </Grid>
                             <InfoBar IsOpen="True" IsClosable="False" Severity="Informational" Title="Tip" Message="Turn on logging and read the log. It often shows what the problem is." />
                             <HyperlinkButton Content="Open Logs" Padding="0" Click="OnLogsClick" />

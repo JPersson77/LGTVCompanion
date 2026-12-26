@@ -212,6 +212,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		card.PointerEntered([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorSecondaryBrush"); });
 		card.PointerExited([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorDefaultBrush"); });
 		card.PointerCanceled([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorDefaultBrush"); });
+		card.ActualThemeChanged([paint](FrameworkElement const&, IInspectable const&) { paint(L"CardBackgroundFillColorDefaultBrush"); });
 		card.PointerPressed([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"ControlFillColorTertiaryBrush"); });
 		card.PointerReleased([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorSecondaryBrush"); });
 		card.Tapped([open_device, weak_card](IInspectable const&, Input::TappedRoutedEventArgs const& args)
@@ -380,7 +381,10 @@ namespace winrt::LGTVCompanionUI::implementation
 	fire_and_forget DevicesPage::OnDonateClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		auto strong = get_strong();
-		if (co_await dialogs::ConfirmAsync(XamlRoot(), L"Donate via PayPal?", strings::Donate))
+		int choice = co_await dialogs::ChooseAsync(XamlRoot(), L"Donate via PayPal or GitHub Sponsors?", strings::Donate, L"PayPal", L"GitHub Sponsors");
+		if (choice == 0)
 			helpers::OpenLink(DONATELINK);
+		else if (choice == 1)
+			helpers::OpenLink(DONATELINK2);
 	}
 }

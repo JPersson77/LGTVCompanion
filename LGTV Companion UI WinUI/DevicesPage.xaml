@@ -6,7 +6,18 @@
     SizeChanged="OnSizeChanged">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

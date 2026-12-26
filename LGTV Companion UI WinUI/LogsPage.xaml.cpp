@@ -22,6 +22,10 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		constexpr size_t LOG_TAIL_BYTES = 256 * 1024;	// the end of the log is what matters
 
+		// The list shows the levels from least to most detail: Off, Errors only, Warnings and errors, Info, Debug.
+		// The saved values (LOG_LEVEL_*) are Off 0, Info 1, Warning 2, Error 3, Debug 4. The mapping is its own inverse.
+		constexpr int LEVEL_ORDER[] = { 0, 3, 2, 1, 4 };
+
 		std::wstring logPath()
 		{
 			return tools::widen(AppState::Get().prefs.data_path_) + LOG_FILE;
@@ -109,7 +113,8 @@ namespace winrt::LGTVCompanionUI::implementation
 	void LogsPage::LoadDaemon(bool follow)
 	{
 		ServiceClient::DaemonStatus status = ServiceClient::ReadDaemon();
-		DaemonStateText().Text(status.running ? L"Running" : L"Not running");
+		DaemonStateText().Text(status.running ? L"Running in your Windows session." : L"Not running. User idle mode, multi-monitor and remote streaming need it.");
+		DaemonIdlePanel().Visibility(AppState::Get().prefs.user_idle_mode_ ? Visibility::Visible : Visibility::Collapsed);
 		DaemonIdleText().Text(status.running && !status.idle_seconds.empty() ? hstring(status.idle_seconds) : hstring(L"-"));
 		if (status.log == daemon_log_)
 			return;
@@ -124,7 +129,7 @@ namespace winrt::LGTVCompanionUI::implementation
 	void LogsPage::Load()
 	{
 		loading_ = true;
-		LevelCombo().SelectedIndex(std::clamp(AppState::Get().prefs.log_level_, 0, 4));
+		LevelCombo().SelectedIndex(LEVEL_ORDER[std::clamp(AppState::Get().prefs.log_level_, 0, 4)]);
 		LogPathText().Text(logPath());
 		loading_ = false;
 		LoadLog();
@@ -169,15 +174,11 @@ namespace winrt::LGTVCompanionUI::implementation
 		AppState& state = AppState::Get();
 		bool changed = false;
 		if (LevelCombo().SelectedIndex() >= 0)
-			helpers::Set(state.prefs.log_level_, LevelCombo().SelectedIndex(), changed);
+			helpers::Set(state.prefs.log_level_, LEVEL_ORDER[std::clamp(LevelCombo().SelectedIndex(), 0, 4)], changed);
 		if (changed)
 			state.MarkDirty();
 	}
 	void LogsPage::OnSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) { Commit(); }
-	void LogsPage::OnRefreshClick(IInspectable const&, RoutedEventArgs const&)
-	{
-		LoadLog();
-	}
 	void LogsPage::OnOpenClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		std::wstring folder = tools::widen(AppState::Get().prefs.data_path_);
@@ -186,18 +187,23 @@ namespace winrt::LGTVCompanionUI::implementation
 	fire_and_forget LogsPage::OnClearClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		auto strong = get_strong();
-		if (!(co_await dialogs::ConfirmAsync(XamlRoot(), L"Clear log?", hstring(L"Do you want to clear the log?\n\n" + logPath()), L"Clear", L"Cancel")))
+		if (!(co_await dialogs::ConfirmAsync(XamlRoot(), L"Clear the log?", hstring(L"All entries in " + logPath() + L" will be deleted."), L"Clear", L"Cancel")))
 			co_return;
 		if (!ServiceClient::Get().ClearLog())
 		{
-			co_await dialogs::MessageAsync(XamlRoot(), L"Error", L"Failed to connect to named pipe. Service may be stopped.");
+			co_await dialogs::MessageAsync(XamlRoot(), L"Couldn't clear the log", L"The LGTV Companion service didn't respond. It may be stopped.");
 			co_return;
 		}
 		Sleep(200);	// give the service a moment to clear the file
 		LoadLog();
 	}
+	void LogsPage::OnDaemonLogSizeChanged(IInspectable const&, SizeChangedEventArgs const& args)
+	{
+		if (args.PreviousSize().Height == 0 && args.NewSize().Height > 0)
+			scrollToEnd(DaemonLogText());
+	}
 	void LogsPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		helpers::ShowHelp(sender, L"Logging", strings::HelpLogging);
+		helpers::ShowHelp(sender, L"Logs", strings::HelpLogging);
 	}
 }

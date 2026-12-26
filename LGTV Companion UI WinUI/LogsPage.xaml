@@ -5,11 +5,22 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <StackPanel Style="{StaticResource PageTitlePanelStyle}">
                     <TextBlock Text="Logs" Style="{StaticResource PageTitleTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="logging" Click="OnHelpClick" AutomationProperties.Name="More about Logs" ToolTipService.ToolTip="More about Logs" />
                 </StackPanel>
+                <TextBlock Text="What the LGTV Companion service and daemon have been doing. Useful for troubleshooting, and to include when you report an issue." Style="{StaticResource PageDescriptionStyle}" />
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -18,15 +29,21 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Log level" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Set to Debug to capture issues when troubleshooting" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Log level" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="Debug records the most detail. Use it while you troubleshoot a problem." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="logging" Click="OnHelpClick" AutomationProperties.Name="Learn more about Logs" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
-                            <ComboBox x:Name="LevelCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
+                            <!-- listed from least to most detail; LogsPage.xaml.cpp maps the position to the saved level -->
+                            <ComboBox x:Name="LevelCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="Log level">
                                 <ComboBoxItem Content="Off" />
-                                <ComboBoxItem Content="Info" />
-                                <ComboBoxItem Content="Warning" />
-                                <ComboBoxItem Content="Error" />
-                                <ComboBoxItem Content="Debug" />
+                                <ComboBoxItem Content="Errors only" />
+                                <ComboBoxItem Content="Warnings and errors" />
+                                <ComboBoxItem Content="Info, warnings and errors" />
+                                <ComboBoxItem Content="Everything (Debug)" />
                             </ComboBox>
                         </Grid>
                     </StackPanel>
@@ -39,42 +56,44 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="LogPathText" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" IsTextSelectionEnabled="True" />
-                            <Button Grid.Column="1" Content="Refresh" Click="OnRefreshClick" />
-                            <Button Grid.Column="2" Content="Open" Click="OnOpenClick" />
-                            <Button Grid.Column="3" Content="Clear" Click="OnClearClick" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Service log" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock x:Name="LogPathText" Style="{StaticResource RowDescriptionStyle}" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Open file" Click="OnOpenClick" VerticalAlignment="Center" />
+                            <Button Grid.Column="2" Content="Clear" Click="OnClearClick" VerticalAlignment="Center" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
-                        <TextBox x:Name="LogText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                        <TextBox x:Name="LogText" AutomationProperties.Name="Service log" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
                                  Height="420" BorderThickness="0" Background="Transparent" PlaceholderText="The log is empty."
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
                     </StackPanel>
                 </Border>
                 <TextBlock Text="Daemon" Style="{StaticResource SectionHeaderStyle}" />
-                <Border Style="{StaticResource CardStyle}">
-                    <StackPanel>
-                        <Grid Style="{StaticResource RowStyle}">
+                <!-- the status stays visible in the header; the log is only shown when the expander is opened -->
+                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="LGTV Companion daemon">
+                    <Expander.Header>
+                        <Grid Style="{StaticResource ExpanderHeaderStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="LGTV Companion Daemon" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="LGTV Companion daemon" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock x:Name="DaemonStateText" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+                            <!-- only shown while user idle mode is on (LoadDaemon) -->
+                            <StackPanel x:Name="DaemonIdlePanel" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
                                 <TextBlock x:Name="DaemonIdleText" Style="{StaticResource RowTitleStyle}" HorizontalAlignment="Right" />
-                                <TextBlock Text="Seconds since last input (mouse, keyboard, controller)" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Seconds since your last input (mouse, keyboard or controller)" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                         </Grid>
-                        <Border Style="{StaticResource RowDividerStyle}" />
-                        <TextBox x:Name="DaemonLogText" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
-                                 Height="220" BorderThickness="0" Background="Transparent" PlaceholderText="The daemon has not logged anything yet."
-                                 ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                    </StackPanel>
-                </Border>
+                    </Expander.Header>
+                    <TextBox x:Name="DaemonLogText" AutomationProperties.Name="Daemon log" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" FontFamily="Consolas" FontSize="12"
+                             Height="220" BorderThickness="0" Background="Transparent" PlaceholderText="The daemon has not logged anything yet."
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto" SizeChanged="OnDaemonLogSizeChanged" />
+                </Expander>
             </StackPanel>
         </Grid>
     </ScrollViewer>

@@ -52,8 +52,6 @@ namespace
 		return page == L"device" || page == L"guide";
 	}
 
-	// The default place: centered on the work area of the display the window opens on. The default
-	// size can be larger than that (e.g. 1080p at 150%): then the window is shrunk to fit.
 	void centerInWorkArea(AppWindow const& window)
 	{
 		auto area = DisplayArea::GetFromWindowId(window.Id(), DisplayAreaFallback::Nearest).WorkArea();
@@ -63,13 +61,6 @@ namespace
 		window.MoveAndResize({ area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height });
 	}
 
-	// Minimize, maximize and close are drawn by Windows. Every one of their colors is set here, to
-	// those of the TitleBar control's own buttons and title in the app's theme: a color left unset
-	// is filled in from the user's settings (e.g. the accent color on title bars) and does not match
-	// the theme. Windows ignores the alpha of the glyph colors, so they are the Fluent text colors
-	// (TextFillColorPrimary/Secondary/Tertiary) blended over the window background. The hover and
-	// pressed backgrounds (SubtleFillColorSecondary/Tertiary) may be transparent. Windows keeps its
-	// own red for close on hover. In high contrast, Windows' own colors are used.
 	void setCaptionButtonColors(AppWindowTitleBar const& bar, ElementTheme theme)
 	{
 		using winrt::Windows::UI::Color;
@@ -170,6 +161,11 @@ namespace winrt::LGTVCompanionUI::implementation
 
 		helpers::AnimateVisibility(ChangesBar());
 		helpers::AnimateVisibility(UpdateBar());
+		ContentFrame().Navigated([](IInspectable const&, Navigation::NavigationEventArgs const& args)
+		{
+			if (auto page = args.Content().try_as<FrameworkElement>())
+				helpers::AddExpanderHover(page);
+		});
 		state.onDirtyChanged = [this]() { UpdateChangesBar(); };
 		state.navigate = [this](std::wstring const& page, int parameter) { Navigate(page, parameter); };
 
@@ -306,6 +302,10 @@ namespace winrt::LGTVCompanionUI::implementation
 		AppState::Get().Discard();
 		ReloadCurrentPage();
 	}
+	void MainWindow::OnUpdateBarCloseClick(IInspectable const&, RoutedEventArgs const&)
+	{
+		UpdateBar().Visibility(Visibility::Collapsed);
+	}
 	void MainWindow::OnUpdateClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		AppState::Get().pendingUpdateCheck = true;
@@ -388,7 +388,6 @@ namespace winrt::LGTVCompanionUI::implementation
 		co_await helpers::ResumeForeground(dispatcher);
 		AppState::Get().newVersionAvailable = available;
 		UpdateBar().Visibility(available ? Visibility::Visible : Visibility::Collapsed);
-		UpdateBar().IsOpen(available);
 	}
 
 	void MainWindow::SaveWindowState()

@@ -32,13 +32,20 @@ namespace
 	std::wstring describeRules(Preferences::ProcessList const& item)
 	{
 		if (!item.process_control_disable_while_running)
-			return L"no rule";
+			return L"inactive";
 		std::wstring rules;
 		auto add = [&](wchar_t const* rule) { rules += rules.empty() ? L"only while " : L" and "; rules += rule; };
 		if (item.process_control_disable_while_running_foreground) add(L"in the foreground");
 		if (item.process_control_disable_while_running_fullscreen) add(L"fullscreen");
 		if (item.process_control_disable_while_running_display_lock) add(L"holding a display lock");
 		return rules.empty() ? L"while running" : rules;
+	}
+	// The summary of the collapsed process control card
+	std::wstring describeProgramCount(size_t count)
+	{
+		if (count == 0)
+			return L"No programs have been added yet.";
+		return count == 1 ? L"1 program is configured." : std::to_wstring(count) + L" programs are configured.";
 	}
 	// Lets the user pick an executable. Returns its full path, or empty.
 	std::wstring browseForExecutable(HWND owner)
@@ -95,18 +102,40 @@ namespace winrt::LGTVCompanionUI::implementation
 
 	void UserIdlePage::UpdateEnabledControls()
 	{
+		// Everything below the master switch is unavailable while automatic screen blanking is off. IsEnabled is
+		// inherited, so the rules below for single controls still apply once it is turned on again.
+		bool idle = IdleSwitch().IsOn();
+		IdleOptions().IsEnabled(idle);
+		IdleOptions().Opacity(idle ? 1.0 : 0.5);
+		ExceptionsExpander().IsEnabled(idle);
+		ProcessExpander().IsEnabled(idle);
+		KeysOptions().IsEnabled(idle);
+		KeysOptions().Opacity(idle ? 1.0 : 0.5);
+
 		bool video = VideoSwitch().IsOn();
 		VideoForegroundSwitch().IsEnabled(video);
 		VideoFullscreenSwitch().IsEnabled(video);
 		// the collapsed cards say what is turned on
 		std::wstring exceptions;
 		if (FullscreenSwitch().IsOn())
-			exceptions = L"Fullscreen applications";
+			exceptions = L"an application is fullscreen";
 		if (video)
-			exceptions += exceptions.empty() ? L"Browser videos" : L", browser videos";
-		ExceptionsSummary().Text(exceptions.empty() ? hstring(L"Off") : hstring(exceptions));
-		size_t programs = AppState::Get().prefs.user_idle_mode_process_control_list_.size();
-		ProcessSummary().Text(hstring(programs == 1 ? std::wstring(L"1 program") : std::to_wstring(programs) + L" programs"));
+		{
+			if (!exceptions.empty())
+				exceptions += L" or ";
+			exceptions += L"a web browser plays a video";
+			// with both limits, either one is enough (the daemon checks them one after the other)
+			bool foreground = VideoForegroundSwitch().IsOn(), fullscreen = VideoFullscreenSwitch().IsOn();
+			if (foreground && fullscreen)
+				exceptions += L" in the foreground or fullscreen";
+			else if (foreground)
+				exceptions += L" in the foreground";
+			else if (fullscreen)
+				exceptions += L" fullscreen";
+		}
+		ExceptionsSummary().Text(exceptions.empty() ? hstring(L"No exceptions: the screen is blanked whenever the PC is idle.")
+			: hstring(L"The screen stays on while " + exceptions + L"."));
+		ProcessSummary().Text(hstring(describeProgramCount(AppState::Get().prefs.user_idle_mode_process_control_list_.size())));
 		AddProgramButton().IsEnabled(ProcessSwitch().IsOn());
 		ProcessList().Opacity(ProcessSwitch().IsOn() ? 1.0 : 0.5);
 		AddKeyButton().IsEnabled(KeysSwitch().IsOn());
@@ -161,7 +190,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		auto const& list = AppState::Get().prefs.user_idle_mode_process_control_list_;
 		weak_ref<UserIdlePage> weak = get_weak();
 		ProcessList().Children().Clear();
-		ProcessSummary().Text(hstring(list.size() == 1 ? std::wstring(L"1 program") : std::to_wstring(list.size()) + L" programs"));
+		ProcessSummary().Text(hstring(describeProgramCount(list.size())));
 		for (int i = 0; i < (int)list.size(); i++)
 		{
 			Border divider;
@@ -203,6 +232,7 @@ namespace winrt::LGTVCompanionUI::implementation
 			FontIcon bin;
 			bin.Glyph(L"\xE74D");
 			bin.FontSize(16);
+			bin.Foreground(helpers::ResourceBrush(L"SystemFillColorCriticalBrush"));
 			remove.Content(bin);
 			remove.VerticalAlignment(VerticalAlignment::Center);
 			ToolTipService::SetToolTip(remove, box_value(L"Delete"));
@@ -270,20 +300,30 @@ namespace winrt::LGTVCompanionUI::implementation
 		Grid::SetColumn(browse, 1);
 		executable_row.Children().Append(browse);
 		panel.Children().Append(executable_row);
+		TextBlock wildcards;
+		wildcards.Text(L"Wildcards (*) are allowed in executable names, e.g. *player*.exe.");
+		wildcards.Style(helpers::ResourceStyle(L"RowDescriptionStyle"));
+		wildcards.Margin({ 0, -4, 0, 0 });	// closer to the box it is about than the panel spacing
+		panel.Children().Append(wildcards);
 
 		CheckBox running, foreground, fullscreen, display_lock;
-		running.Content(box_value(L"Disable screen blanking while this process is running, but only when the process"));
+		running.Content(box_value(L"Never blank the screen while this program is running"));
 		running.Margin({ 0, 8, 0, 0 });
-		foreground.Content(box_value(L"is in the foreground, and"));
-		fullscreen.Content(box_value(L"is fullscreen, and"));
-		display_lock.Content(box_value(L"has requested a display lock (most media players while playing a video)"));
+		TextBlock conditions;
+		conditions.Text(L"Only when the program also:");
+		conditions.Margin({ 28, 0, 0, 0 });
+		foreground.Content(box_value(L"is in the foreground"));
+		fullscreen.Content(box_value(L"is fullscreen"));
+		display_lock.Content(box_value(L"keeps the display on (most media players do while playing)"));
 		running.IsChecked(item.process_control_disable_while_running);
 		foreground.IsChecked(item.process_control_disable_while_running_foreground);
 		fullscreen.IsChecked(item.process_control_disable_while_running_fullscreen);
 		display_lock.IsChecked(item.process_control_disable_while_running_display_lock);
-		auto updateRules = [running, foreground, fullscreen, display_lock]()
+		auto updateRules = [running, conditions, foreground, fullscreen, display_lock]()
 		{
 			bool enabled = isChecked(running);
+			// a TextBlock has no disabled look of its own: grey it like the checkboxes below it
+			conditions.Foreground(helpers::ResourceBrush(enabled ? L"TextFillColorPrimaryBrush" : L"TextFillColorDisabledBrush"));
 			foreground.IsEnabled(enabled);
 			fullscreen.IsEnabled(enabled);
 			display_lock.IsEnabled(enabled);
@@ -293,6 +333,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		for (CheckBox const& box : { foreground, fullscreen, display_lock })
 			box.Margin({ 28, 0, 0, 0 });
 		panel.Children().Append(running);
+		panel.Children().Append(conditions);
 		panel.Children().Append(foreground);
 		panel.Children().Append(fullscreen);
 		panel.Children().Append(display_lock);
@@ -319,7 +360,7 @@ namespace winrt::LGTVCompanionUI::implementation
 			auto& list = state.prefs.user_idle_mode_process_control_list_;
 			std::wstring problem;
 			if (item.friendly_name.empty() || item.binary.empty())
-				problem = L"Please ensure that both display name and process executable name are set. The executable name should not include the path.";
+				problem = L"Enter both a display name and an executable name.";
 			else
 				for (int i = 0; i < (int)list.size(); i++)
 					if (i != index && list[i].friendly_name == item.friendly_name)
@@ -447,10 +488,12 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		hstring topic = unbox_value_or<hstring>(sender.as<FrameworkElement>().Tag(), L"");
 		if (topic == L"process")
-			helpers::ShowHelp(sender, L"User Idle Mode process control", strings::HelpProcessControl);
+			helpers::ShowHelp(sender, L"Process control", strings::HelpProcessControl);
+		else if (topic == L"exceptions")
+			helpers::ShowHelp(sender, L"Never blank the screen when", strings::HelpBlankingExceptions);
 		else if (topic == L"keys")
-			helpers::ShowHelp(sender, L"Ignored Keys", strings::HelpIgnoredKeys);
+			helpers::ShowHelp(sender, L"Ignored keys", strings::HelpIgnoredKeys);
 		else
-			helpers::ShowHelp(sender, L"User Idle Mode", strings::HelpUserIdle);
+			helpers::ShowHelp(sender, L"User idle mode", strings::HelpUserIdle);
 	}
 }

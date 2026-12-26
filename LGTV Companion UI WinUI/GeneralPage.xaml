@@ -5,11 +5,21 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <TextBlock Text="General" Style="{StaticResource PageTitleStyle}" />
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}" Margin="0,0,0,4">
                     <TextBlock Text="Updates" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="updates" Click="OnHelpClick" AutomationProperties.Name="More about Updates" ToolTipService.ToolTip="More about Updates" />
                 </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -20,7 +30,12 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Updates" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Notify of new versions, or install them silently" Style="{StaticResource RowDescriptionStyle}" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="Notify of new versions, or install them silently." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="updates" Click="OnHelpClick" AutomationProperties.Name="Learn more about Updates" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
                             <ComboBox x:Name="UpdateCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
                                 <ComboBoxItem Content="Off" />
@@ -31,8 +46,7 @@
                     </StackPanel>
                 </Border>
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
-                    <TextBlock Text="Power on" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="power" Click="OnHelpClick" AutomationProperties.Name="More about Power on" ToolTipService.ToolTip="More about Power on" />
+                    <TextBlock Text="Startup" Style="{StaticResource SectionHeaderTextStyle}" />
                 </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -43,7 +57,12 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Power on timeout (seconds)" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="The longest time the app keeps trying to power on devices" Style="{StaticResource RowDescriptionStyle}" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="The longest time the app keeps trying to power on devices." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="power" Click="OnHelpClick" AutomationProperties.Name="Learn more about Power on" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
                             <NumberBox x:Name="TimeoutBox" Grid.Column="1" MinWidth="140" Minimum="5" Maximum="100" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" />
                         </Grid>
@@ -51,7 +70,6 @@
                 </Border>
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
                     <TextBlock Text="Shutdown" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="timing" Click="OnHelpClick" AutomationProperties.Name="More about Shutdown" ToolTipService.ToolTip="More about Shutdown" />
                 </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -62,7 +80,12 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Timing" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="When the shutdown or restart routine is triggered during system shutdown" Style="{StaticResource RowDescriptionStyle}" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="When the app acts during a shutdown or restart." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="timing" Click="OnHelpClick" AutomationProperties.Name="Learn more about Shutdown" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
                             <ComboBox x:Name="TimingCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
                                 <ComboBoxItem Content="Default" />
@@ -72,13 +95,17 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-                <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
-                    <TextBlock Text="Localised restart strings" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="restart" Click="OnHelpClick" AutomationProperties.Name="More about Localised restart strings" ToolTipService.ToolTip="More about Localised restart strings" />
-                </StackPanel>
-                <Border Style="{StaticResource CardStyle}" Padding="16,12,16,12">
+                <Border Style="{StaticResource CardStyle}" Padding="16,12,16,12" Margin="0,8,0,0">
                     <StackPanel Spacing="4">
-                        <TextBlock x:Name="RestartStringsInfo" Style="{StaticResource RowTitleStyle}" />
+                        <StackPanel>
+                            <TextBlock Text="Restart detection" Style="{StaticResource RowTitleStyle}" />
+                            <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                <Paragraph>
+                                    <Run x:Name="RestartStringsInfo" />
+                                    <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="restart" Click="OnHelpClick" AutomationProperties.Name="Learn more about Restart detection" /></InlineUIContainer>
+                                </Paragraph>
+                            </RichTextBlock>
+                        </StackPanel>
                         <StackPanel x:Name="RestartStringsList" />
                     </StackPanel>
                 </Border>

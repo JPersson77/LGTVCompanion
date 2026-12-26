@@ -77,6 +77,82 @@ namespace helpers
 		fade_out.Duration(150ms);
 		ElementCompositionPreview::SetImplicitHideAnimation(element, fade_out);
 	}
+	namespace
+	{
+		// The header button of an Expander, the first ToggleButton named "ExpanderHeader" in its template
+		winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton expanderHeader(winrt::Microsoft::UI::Xaml::DependencyObject const& root)
+		{
+			using namespace winrt::Microsoft::UI::Xaml;
+			using namespace winrt::Microsoft::UI::Xaml::Controls;
+			using winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper;
+			using winrt::Windows::Foundation::IInspectable;
+			int count = VisualTreeHelper::GetChildrenCount(root);
+			for (int i = 0; i < count; i++)
+			{
+				DependencyObject child = VisualTreeHelper::GetChild(root, i);
+				if (auto button = child.try_as<Primitives::ToggleButton>(); button && button.Name() == L"ExpanderHeader")
+					return button;
+				if (auto found = expanderHeader(child))
+					return found;
+			}
+			return nullptr;
+		}
+		void addHeaderHover(winrt::Microsoft::UI::Xaml::Controls::Primitives::ToggleButton const& header)
+		{
+			using namespace winrt::Microsoft::UI::Xaml;
+			using namespace winrt::Microsoft::UI::Xaml::Controls;
+			using winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper;
+			using winrt::Windows::Foundation::IInspectable;
+			winrt::weak_ref<Primitives::ToggleButton> weak = winrt::make_weak(header);
+			auto paint = [weak](wchar_t const* brush)
+			{
+				if (auto target = weak.get())
+					target.Background(ResourceBrush(brush));
+			};
+			header.PointerEntered([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorSecondaryBrush"); });
+			header.PointerExited([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"ExpanderHeaderBackground"); });
+			header.PointerCanceled([paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"ExpanderHeaderBackground"); });
+			// a painted brush no longer follows the theme, so paint it again when the theme changes
+			header.ActualThemeChanged([paint](FrameworkElement const&, IInspectable const&) { paint(L"ExpanderHeaderBackground"); });
+			// the toggle button handles pressed and released itself, so listen to handled events too
+			header.AddHandler(UIElement::PointerPressedEvent(), winrt::box_value(Input::PointerEventHandler(
+				[paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"ControlFillColorTertiaryBrush"); })), true);
+			header.AddHandler(UIElement::PointerReleasedEvent(), winrt::box_value(Input::PointerEventHandler(
+				[paint](IInspectable const&, Input::PointerRoutedEventArgs const&) { paint(L"CardBackgroundFillColorSecondaryBrush"); })), true);
+		}
+		void addExpanderHovers(winrt::Microsoft::UI::Xaml::DependencyObject const& root)
+		{
+			using namespace winrt::Microsoft::UI::Xaml;
+			using namespace winrt::Microsoft::UI::Xaml::Controls;
+			using winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper;
+			using winrt::Windows::Foundation::IInspectable;
+			int count = VisualTreeHelper::GetChildrenCount(root);
+			for (int i = 0; i < count; i++)
+			{
+				DependencyObject child = VisualTreeHelper::GetChild(root, i);
+				if (auto expander = child.try_as<Expander>())
+				{
+					expander.ApplyTemplate();	// in case it has not been laid out yet
+					if (auto header = expanderHeader(expander))
+						addHeaderHover(header);
+				}
+				addExpanderHovers(child);
+			}
+		}
+	}
+	// WinUI's Expander only highlights its chevron when the pointer is over the header. The header is a
+	// ToggleButton whose Background the template never changes, so it can be painted from code.
+	void AddExpanderHover(winrt::Microsoft::UI::Xaml::FrameworkElement const& page)
+	{
+		using namespace winrt::Microsoft::UI::Xaml;
+		auto token = std::make_shared<winrt::event_token>();
+		*token = page.Loaded([token](winrt::Windows::Foundation::IInspectable const& sender, RoutedEventArgs const&)
+		{
+			auto root = sender.as<FrameworkElement>();
+			root.Loaded(*token);	// once per page
+			addExpanderHovers(root);
+		});
+	}
 	std::wstring PickConfigurationFile(HWND owner, bool save)
 	{
 		std::wstring result;

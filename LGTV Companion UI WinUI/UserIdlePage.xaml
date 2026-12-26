@@ -6,13 +6,24 @@
     PreviewKeyDown="OnPageKeyDown">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <StackPanel Style="{StaticResource PageTitlePanelStyle}">
                     <TextBlock Text="User idle mode" Style="{StaticResource PageTitleTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="idle" Click="OnHelpClick" AutomationProperties.Name="More about User idle mode" ToolTipService.ToolTip="More about User idle mode" />
                 </StackPanel>
+                <TextBlock Text="Blank the TV screen while nobody is using the PC, to protect it against burn-in. The screen comes back on as soon as you use the keyboard, mouse or a controller again." Style="{StaticResource PageDescriptionStyle}" />
 
-                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Automatic user idle mode management">
+                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Automatic screen blanking">
                     <Expander.Header>
                         <Grid Style="{StaticResource ExpanderHeaderStyle}">
                             <Grid.ColumnDefinitions>
@@ -20,20 +31,27 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Automatic user idle mode management" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                <TextBlock Text="Blank the TV screen when nobody has used the PC for a while, to protect against burn-in" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Automatic screen blanking" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="Blank the screen after the PC has been idle for the time set below." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="idle" Click="OnHelpClick" AutomationProperties.Name="Learn more about User idle mode" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
-                            <ToggleSwitch x:Name="IdleSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnIdleToggled" AutomationProperties.Name="Automatic user idle mode management" />
+                            <ToggleSwitch x:Name="IdleSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnIdleToggled" AutomationProperties.Name="Automatic screen blanking" />
                         </Grid>
                     </Expander.Header>
+                    <!-- disabled and dimmed while automatic screen blanking is off (UpdateEnabledControls) -->
+                    <ContentControl x:Name="IdleOptions" IsTabStop="False" HorizontalContentAlignment="Stretch">
                     <StackPanel>
                         <Grid Style="{StaticResource SubRowStyle}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Activate screen blanking after (minutes idle)" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <NumberBox x:Name="DelayBox" Grid.Column="1" MinWidth="140" Minimum="1" Maximum="240" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" AutomationProperties.Name="Activate screen blanking after (minutes idle)" />
+                            <TextBlock Text="Idle time before blanking (minutes)" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <NumberBox x:Name="DelayBox" Grid.Column="1" MinWidth="140" Minimum="1" Maximum="240" SmallChange="1" SpinButtonPlacementMode="Inline" VerticalAlignment="Center" ValueChanged="OnNumberChanged" AutomationProperties.Name="Idle time before blanking (minutes)" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}">
@@ -41,8 +59,11 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Mute built-in speakers when the screen is blanked" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="MuteSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Mute built-in speakers when the screen is blanked" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Mute the TV while the screen is blanked" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="The sound comes back with the picture." Style="{StaticResource RowDescriptionStyle}" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="MuteSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Mute the TV while the screen is blanked" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}">
@@ -52,14 +73,15 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Disable fallback input detection" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Advanced. Only if idle mode never triggers on your system" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Advanced. Turn on only if the screen is never blanked, because background software looks like user input." Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                             <ToggleSwitch x:Name="FallbackSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Disable fallback input detection" />
                         </Grid>
                     </StackPanel>
+                    </ContentControl>
                 </Expander>
 
-                <Expander Style="{StaticResource SettingsExpanderStyle}" Margin="0,8,0,0" AutomationProperties.Name="Always disable screen blanking when">
+                <Expander x:Name="ExceptionsExpander" Style="{StaticResource SettingsExpanderStyle}" Margin="0,8,0,0" AutomationProperties.Name="Never blank the screen when">
                     <Expander.Header>
                         <Grid Style="{StaticResource ExpanderHeaderStyle}">
                             <Grid.ColumnDefinitions>
@@ -67,8 +89,13 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Always disable screen blanking when" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock x:Name="ExceptionsSummary" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Never blank the screen when" Style="{StaticResource RowTitleStyle}" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run x:Name="ExceptionsSummary" />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="exceptions" Click="OnHelpClick" AutomationProperties.Name="Learn more about Never blank the screen when" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
                         </Grid>
                     </Expander.Header>
@@ -78,8 +105,8 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="An application is showing in fullscreen" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="FullscreenSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="An application is showing in fullscreen" />
+                            <TextBlock Text="An application is fullscreen" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="FullscreenSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="An application is fullscreen" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}">
@@ -89,7 +116,7 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="A web browser is playing a video" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Can be limited to when the browser is in the foreground or fullscreen" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Any video counts, unless it is limited below. With both limits on, either one is enough." Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                             <ToggleSwitch x:Name="VideoSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="A web browser is playing a video" />
                         </Grid>
@@ -99,8 +126,8 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Only when the browser is in the foreground" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="VideoForegroundSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Only when the browser is in the foreground" />
+                            <TextBlock Text="Limit to when the browser is in the foreground" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="VideoForegroundSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Limit to when the browser is in the foreground" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}" Padding="56,12,16,12">
@@ -108,17 +135,16 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Or when the browser is fullscreen" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="VideoFullscreenSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Or when the browser is fullscreen" />
+                            <TextBlock Text="Limit to when the browser is fullscreen" Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
+                            <ToggleSwitch x:Name="VideoFullscreenSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Limit to when the browser is fullscreen" />
                         </Grid>
                     </StackPanel>
                 </Expander>
 
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
                     <TextBlock Text="Process control" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="process" Click="OnHelpClick" AutomationProperties.Name="More about Process control" ToolTipService.ToolTip="More about Process control" />
                 </StackPanel>
-                <Expander Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Disable screen blanking while these programs are running">
+                <Expander x:Name="ProcessExpander" Style="{StaticResource SettingsExpanderStyle}" AutomationProperties.Name="Never blank the screen while these programs run">
                     <Expander.Header>
                         <Grid Style="{StaticResource ExpanderHeaderStyle}">
                             <Grid.ColumnDefinitions>
@@ -126,10 +152,15 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Disable screen blanking while these programs are running" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock x:Name="ProcessSummary" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Never blank the screen while these programs run" Style="{StaticResource RowTitleStyle}" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run x:Name="ProcessSummary" />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="process" Click="OnHelpClick" AutomationProperties.Name="Learn more about Process control" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
-                            <ToggleSwitch x:Name="ProcessSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Enable detailed process control" />
+                            <ToggleSwitch x:Name="ProcessSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Never blank the screen while these programs run" />
                         </Grid>
                     </Expander.Header>
                     <StackPanel>
@@ -138,7 +169,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Wildcards (*) are allowed in the executable name" Style="{StaticResource RowDescriptionStyle}" VerticalAlignment="Center" />
+                            <TextBlock Text="Add the programs that should keep the screen on." Style="{StaticResource RowTitleStyle}" VerticalAlignment="Center" />
                             <Button x:Name="AddProgramButton" Grid.Column="1" Content="Add program" VerticalAlignment="Center" Click="OnAddProgramClick" />
                         </Grid>
                         <StackPanel x:Name="ProcessList" />
@@ -147,9 +178,9 @@
 
                 <StackPanel Style="{StaticResource SectionHeaderPanelStyle}">
                     <TextBlock Text="Ignored keys" Style="{StaticResource SectionHeaderTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="keys" Click="OnHelpClick" AutomationProperties.Name="More about Ignored keys" ToolTipService.ToolTip="More about Ignored keys" />
                 </StackPanel>
                 <Border Style="{StaticResource CardStyle}">
+                    <ContentControl x:Name="KeysOptions" IsTabStop="False" HorizontalContentAlignment="Stretch">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
                             <Grid.ColumnDefinitions>
@@ -159,13 +190,19 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="Key presses that don't count as activity" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock x:Name="KeysHint" Text="User idle mode stays active when these keys are pressed" Style="{StaticResource RowDescriptionStyle}" />
+                                <RichTextBlock x:Name="KeysHint" Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="Pressing these keys doesn't restart the idle timer or wake the screen." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="keys" Click="OnHelpClick" AutomationProperties.Name="Learn more about Ignored keys" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
                             <Button x:Name="AddKeyButton" Grid.Column="1" Content="Add key" VerticalAlignment="Center" Click="OnAddKeyClick" />
                             <ToggleSwitch x:Name="KeysSwitch" Grid.Column="2" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Ignore keys" />
                         </Grid>
                         <VariableSizedWrapGrid x:Name="KeyList" Orientation="Horizontal" ItemWidth="170" ItemHeight="40" Margin="16,0,16,12" />
                     </StackPanel>
+                    </ContentControl>
                 </Border>
             </StackPanel>
         </Grid>

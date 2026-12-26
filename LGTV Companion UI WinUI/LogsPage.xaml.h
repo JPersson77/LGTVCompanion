@@ -9,7 +9,7 @@ namespace winrt::LGTVCompanionUI::implementation
 
 		void OnSelectionChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Controls::SelectionChangedEventArgs const&);
 		void OnHelpClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
-		void OnRefreshClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+		void OnDaemonLogSizeChanged(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::SizeChangedEventArgs const&);
 		void OnOpenClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 		fire_and_forget OnClearClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
@@ -17,8 +17,6 @@ namespace winrt::LGTVCompanionUI::implementation
 		void Load();
 		void Commit();
 		bool loading_ = true;
-		// Reads the end of the log file. follow: scroll to the end only when the user was already there
-		// (an automatic refresh); otherwise always.
 		void LoadLog(bool follow = false);
 		void LoadDaemon(bool follow);		// what the daemon shows in its own window
 		void OnTimer();						// every second: the daemon, and the log file when it changed

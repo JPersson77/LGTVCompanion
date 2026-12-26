@@ -29,9 +29,16 @@
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
                         IsPaneToggleButtonVisible="False"
-                        OpenPaneLength="260"
+                        OpenPaneLength="275"
                         SelectionChanged="OnSelectionChanged"
                         ItemInvoked="OnItemInvoked">
+            <NavigationView.Resources>
+                <!-- No grey content layer: the pages sit directly on Mica, like the pane. The layer also made the
+                     page area dim and brighten again when the window was maximized or restored. -->
+                <!-- (WinUI's defaults are LayerFillColorDefaultBrush and CardStrokeColorDefaultBrush) -->
+                <SolidColorBrush x:Key="NavigationViewContentBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="Transparent" />
+            </NavigationView.Resources>
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Devices" Tag="devices">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
@@ -43,7 +50,7 @@
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE708;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Multi-monitor" Tag="topology">
-                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F9;" /></NavigationViewItem.Icon>
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE975;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Remote streaming" Tag="streaming">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xEC15;" /></NavigationViewItem.Icon>
@@ -69,16 +76,66 @@
 
                 <!-- Shown on every page: a new version, and the changes that are not applied yet -->
                 <Grid Margin="36,0,36,0">
-                    <StackPanel MaxWidth="{StaticResource PageMaxWidth}" Spacing="8">
-                        <InfoBar x:Name="UpdateBar" Visibility="Collapsed"
-                                 Margin="0,16,0,0"
-                                 IsOpen="False"
-                                 Severity="Success"
-                                 Title="A new version is available.">
-                            <InfoBar.ActionButton>
-                                <Button Content="Update" Click="OnUpdateClick" />
-                            </InfoBar.ActionButton>
-                        </InfoBar>
+                    <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                         sideways when the navigation pane opened or closed on a wide window -->
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="8">
+                        <!-- A new version: the same blue in light and dark theme, with the Update button at the right. Not an
+                             InfoBar: its colours change with the theme, and it puts the button right after the title -->
+                        <Border x:Name="UpdateBar" Visibility="Collapsed"
+                                Margin="0,16,0,0"
+                                Padding="16,8,8,8"
+                                Background="#FF005FB8"
+                                BorderBrush="#FF004C94"
+                                BorderThickness="1"
+                                CornerRadius="{ThemeResource ControlCornerRadius}">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xF136;" FontSize="16" Foreground="White" />
+                                    <FontIcon Glyph="&#xF13E;" FontSize="16" Foreground="#FF005FB8" />
+                                </Grid>
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" Foreground="White"
+                                           Text="A new version is available." />
+                                <Button Grid.Column="2" Content="Update" Click="OnUpdateClick" VerticalAlignment="Center">
+                                    <Button.Resources>
+                                        <SolidColorBrush x:Key="ButtonBackground" Color="White" />
+                                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFE8F1FB" />
+                                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFD3E4F6" />
+                                        <SolidColorBrush x:Key="ButtonForeground" Color="#FF005FB8" />
+                                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF005FB8" />
+                                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF004C94" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+                                    </Button.Resources>
+                                </Button>
+                                <Button Grid.Column="3" Click="OnUpdateBarCloseClick" VerticalAlignment="Center"
+                                        Width="32" Height="32" Padding="0"
+                                        AutomationProperties.Name="Close" ToolTipService.ToolTip="Close">
+                                    <FontIcon Glyph="&#xE8BB;" FontSize="12" />
+                                    <Button.Resources>
+                                        <SolidColorBrush x:Key="ButtonBackground" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#26FFFFFF" />
+                                        <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#40FFFFFF" />
+                                        <SolidColorBrush x:Key="ButtonForeground" Color="White" />
+                                        <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+                                        <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent" />
+                                        <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent" />
+                                    </Button.Resources>
+                                </Button>
+                            </Grid>
+                        </Border>
 
                         <Border x:Name="ChangesBar"
                                 Margin="0,16,0,0"

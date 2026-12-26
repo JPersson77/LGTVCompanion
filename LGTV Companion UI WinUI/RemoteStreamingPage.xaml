@@ -5,11 +5,22 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <StackPanel Style="{StaticResource PageTitlePanelStyle}">
                     <TextBlock Text="Remote streaming" Style="{StaticResource PageTitleTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="streaming" Click="OnHelpClick" AutomationProperties.Name="More about Remote streaming" ToolTipService.ToolTip="More about Remote streaming" />
                 </StackPanel>
+                <TextBlock Text="Power off or blank the TVs while this PC streams games or its desktop to another device, and bring them back when the stream ends." Style="{StaticResource PageDescriptionStyle}" />
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -18,10 +29,15 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Support remote streaming" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Power off or blank managed devices while this PC is a streaming host or is being remoted into (GameStream, Sunshine, Apollo, Steam, RDP, ...)" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Turn off the TVs while streaming" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="Works with Sunshine, Apollo, Vibepollo, NVIDIA GameStream (Moonlight), Steam Link and Remote Desktop." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="streaming" Click="OnHelpClick" AutomationProperties.Name="Learn more about Remote streaming" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
-                            <ToggleSwitch x:Name="SupportSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
+                            <ToggleSwitch x:Name="SupportSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Turn off the TVs while streaming" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}">
@@ -30,12 +46,12 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="When a stream starts" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="What the display does while the remote connection is active" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="While streaming" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Turn the TVs off, or keep them on with a blanked screen." Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <ComboBox x:Name="ModeCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
-                                <ComboBoxItem Content="Display off" />
-                                <ComboBoxItem Content="Display blanked" />
+                            <ComboBox x:Name="ModeCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="While streaming">
+                                <ComboBoxItem Content="Turn off" />
+                                <ComboBoxItem Content="Blank the screen" />
                             </ComboBox>
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
@@ -46,12 +62,12 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="When a stream ends" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="What the display does when the remote connection is disconnected" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="What the TVs do after the stream, if they were turned off." Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <ComboBox x:Name="EndCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged">
-                                <ComboBoxItem Content="Display on" />
-                                <ComboBoxItem Content="Display off" />
-                                <ComboBoxItem Content="Restore display" />
+                            <ComboBox x:Name="EndCombo" Grid.Column="1" Style="{StaticResource RowComboStyle}" SelectionChanged="OnSelectionChanged" AutomationProperties.Name="When a stream ends">
+                                <ComboBoxItem Content="Turn on" />
+                                <ComboBoxItem Content="Keep off" />
+                                <ComboBoxItem Content="Restore" />
                             </ComboBox>
                         </Grid>
                     </StackPanel>

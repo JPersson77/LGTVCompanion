@@ -41,14 +41,12 @@ namespace winrt::LGTVCompanionUI::implementation
 			if (!device.uniqueDeviceKey.empty())
 				matched++;
 		if (devices.empty())
-			StatusText().Text(L"There are no devices yet.");
+			StatusText().Text(L"No devices yet. Add them on the Devices page first.");
 		else if (matched == 0)
-			StatusText().Text(L"Not configured. Run the configuration guide to turn on multi-monitor support.");
+			StatusText().Text(L"Not configured yet. Run the configuration guide to match your TVs to their displays.");
 		else
-			StatusText().Text(hstring(std::to_wstring(matched) + L" of " + std::to_wstring(devices.size()) + (devices.size() == 1 ? L" device is" : L" devices are") + L" matched to a display."));
+			StatusText().Text(hstring(std::to_wstring(matched) + L" of " + std::to_wstring(devices.size()) + (devices.size() == 1 ? L" TV is" : L" TVs are") + L" matched to a display."));
 
-		// Like the Win32 UI: the option can only be turned on once a device is matched to a display,
-		// which the configuration guide does
 		bool matched_any = matched > 0;
 		TopologySwitch().IsEnabled(matched_any);
 		TopologyHint().Visibility(matched_any ? Visibility::Collapsed : Visibility::Visible);
@@ -103,20 +101,19 @@ namespace winrt::LGTVCompanionUI::implementation
 		case Phase::Introduction:
 			GuideTitle().Text(L"Before you start");
 			GuideText().Text(
-				L"1.  Ensure that all your webOS devices (2022 or later models, C2, G2, Z2 etc. required) are powered on and enabled, i.e. showing an image from your PC. Additionally you must enable \"Always Ready\" for your device.\n\n"
-				L"2.  In case of multiple webOS devices, ensure that Windows is set to output an extended desktop, i.e. not a cloned desktop. You should be able to see, and freely move your mouse pointer between, the desktops of each webOS device.\n\n"
-				L"3.  Click Start to match your physical devices with the device configuration in the app. In case an automatic configuration cannot be determined you will be asked to manually configure each physical device.\n\n"
-				L"4.  Please note that when manual configuration is required this window moves to each webOS device in turn.");
+				L"1.  Turn on all your LG TVs (2022 or later models, such as C2 or G2) and make sure each one shows a picture from this PC. \"Always Ready\" must be turned on in each TV's settings.\n\n"
+				L"2.  With more than one TV, set Windows to extend the desktop, not duplicate it: you should be able to move the mouse pointer from one TV to the next.\n\n"
+				L"3.  Click Start. If the TVs can't be matched automatically, you match each display yourself; this window then moves to each display in turn.");
 			GuideNextButton().Content(box_value(L"Start"));
 			break;
 		case Phase::Matching:
 			GuideTitle().Text(hstring(L"Display " + std::to_wstring(display_index_ + 1) + L" of " + std::to_wstring(displays_.size())));
-			GuideText().Text(L"Select the device that corresponds to the display this window is shown on. Then click Next to continue with the next display.");
+			GuideText().Text(L"Choose the TV that shows this window, then click Next.");
 			GuideNextButton().Content(box_value(L"Next"));
 			break;
 		case Phase::Finish:
-			GuideTitle().Text(L"All OK!");
-			GuideText().Text(L"Click Finish to use this configuration, or Cancel to abort.");
+			GuideTitle().Text(L"All displays matched");
+			GuideText().Text(L"Click Finish to use these matches, or Cancel to keep the previous ones.");
 			GuideNextButton().Content(box_value(L"Finish"));
 			break;
 		default:
@@ -178,7 +175,7 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		auto strong = get_strong();
 		if (!StartGuide())
-			co_await dialogs::MessageAsync(XamlRoot(), L"Error", L"Please configure devices before enabling and configuring this option");
+			co_await dialogs::MessageAsync(XamlRoot(), L"No devices", L"Add your TVs on the Devices page before you run the configuration guide.");
 	}
 
 	fire_and_forget TopologyPage::OnGuideNextClick(IInspectable const&, RoutedEventArgs const&)
@@ -195,12 +192,12 @@ namespace winrt::LGTVCompanionUI::implementation
 			display_index_ = 0;
 			if (displays_.empty())
 			{
-				co_await dialogs::MessageAsync(XamlRoot(), L"No WebOS devices detected",
-					L"To configure your devices, ensure that all your WebOS-devices are powered ON, connected to to your PC and enabled (with an extended desktop in case of multiple displays).");
+				co_await dialogs::MessageAsync(XamlRoot(), L"No LG TVs found",
+					L"Make sure all your LG TVs are turned on, connected to this PC and enabled in Windows. With more than one display, Windows must extend the desktop, not duplicate it.");
 				co_return;
 			}
 			if (devices.size() == 1 && displays_.size() == 1
-				&& co_await dialogs::ConfirmAsync(XamlRoot(), L"Automatic match", L"Your device can be automatically configured.\n\nDo you want to accept the automatic configuration?"))
+				&& co_await dialogs::ConfirmAsync(XamlRoot(), L"TV matched automatically", L"Your TV was matched to its display automatically.\n\nDo you want to use this match?"))
 			{
 				if (devices.size() == 1)
 					devices[0].uniqueDeviceKeyTemporary = displays_[0].device_path;
@@ -252,6 +249,6 @@ namespace winrt::LGTVCompanionUI::implementation
 
 	void TopologyPage::OnHelpClick(IInspectable const& sender, RoutedEventArgs const&)
 	{
-		helpers::ShowHelp(sender, L"Multi-monitor support", strings::HelpTopology);
+		helpers::ShowHelp(sender, L"Multi-monitor", strings::HelpTopology);
 	}
 }

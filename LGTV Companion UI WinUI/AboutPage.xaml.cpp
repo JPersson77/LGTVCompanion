@@ -11,6 +11,9 @@
 #include "Strings.h"
 #include "../Common/tools.h"
 
+#include <random>
+#include <winrt/Windows.UI.ViewManagement.h>
+
 using namespace winrt;
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Microsoft::UI::Xaml;
@@ -99,8 +102,11 @@ namespace winrt::LGTVCompanionUI::implementation
 	fire_and_forget AboutPage::OnDonateClick(IInspectable const&, RoutedEventArgs const&)
 	{
 		auto strong = get_strong();
-		if (co_await dialogs::ConfirmAsync(XamlRoot(), L"Donate via PayPal?", strings::Donate))
+		int choice = co_await dialogs::ChooseAsync(XamlRoot(), L"Donate via PayPal or GitHub Sponsors?", strings::Donate, L"PayPal", L"GitHub Sponsors");
+		if (choice == 0)
 			helpers::OpenLink(DONATELINK);
+		else if (choice == 1)
+			helpers::OpenLink(DONATELINK2);
 	}
 
 	// The list is only requested from GitHub when the user opens it
@@ -163,5 +169,124 @@ namespace winrt::LGTVCompanionUI::implementation
 			catch (hresult_error const&) {}
 			ContributorsGrid().Children().Append(button);
 		}
+	}
+
+	void AboutPage::OnCardPressed(IInspectable const&, Input::PointerRoutedEventArgs const&)
+	{
+		if (crt_playing_)
+			return;
+		auto now = std::chrono::steady_clock::now();
+		std::erase_if(icon_taps_, [now](auto const& tap) { return now - tap > std::chrono::seconds(3); });
+		icon_taps_.push_back(now);
+		if (icon_taps_.size() < 5)
+			return;
+		icon_taps_.clear();
+		if (!Windows::UI::ViewManagement::UISettings().AnimationsEnabled())
+			return;
+
+		auto storyboard = Resources().Lookup(box_value(L"CrtOffStoryboard")).as<Media::Animation::Storyboard>();
+		if (crt_completed_.value == 0)
+			crt_completed_ = storyboard.Completed([weak = get_weak()](auto&&, auto&&) {
+				if (auto self = weak.get())
+				{
+					self->crt_playing_ = false;
+					self->crt_quip_timer_.Start();	// the quip stays 4 seconds after the icon is back
+				}
+				});
+		crt_playing_ = true;
+		ShowCrtQuip(true);
+		storyboard.Begin();
+	}
+	void AboutPage::ShowCrtQuip(bool show)
+	{
+		if (!crt_quip_timer_)
+		{
+			crt_quip_timer_ = DispatcherQueue().CreateTimer();
+			crt_quip_timer_.Interval(std::chrono::seconds(4));
+			crt_quip_timer_.IsRepeating(false);
+			crt_quip_timer_.Tick([weak = get_weak()](auto&&, auto&&) {
+				if (auto self = weak.get())
+					self->ShowCrtQuip(false);
+				});
+		}
+		crt_quip_timer_.Stop();	// a new effect within the 4 seconds starts the wait over, so it can't fire twice
+		if (show)
+		{
+			constexpr int count = (int)std::size(strings::CrtQuips);
+			static int last = -1;
+			static std::mt19937 random{ std::random_device{}() };
+			int pick = last < 0 ? std::uniform_int_distribution<int>(0, count - 1)(random)
+				: (last + 1 + std::uniform_int_distribution<int>(0, count - 2)(random)) % count;
+			last = pick;
+			CrtQuipText().Text(strings::CrtQuips[pick]);
+		}
+		CrtQuipText().Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+		AppTextPanel().Opacity(show ? 0.0 : 1.0);
+	}
+
+	void AboutPage::OnPageLoaded(IInspectable const&, RoutedEventArgs const&)
+	{
+		ShowBirthday();
+	}
+	void AboutPage::ShowBirthday()
+	{
+		SYSTEMTIME now{};
+		GetLocalTime(&now);
+		int year = now.wYear, month = now.wMonth, day = now.wDay;
+		if (month != 3 || day != 6 || year <= 2021)
+			return;
+		BirthdayText().Text(hstring(L"Hooray! LGTV Companion turns " + std::to_wstring(year - 2021) + L" today"));
+		BirthdayText().Visibility(Visibility::Visible);
+
+		static bool confetti_shown = false;
+		Windows::UI::ViewManagement::UISettings ui_settings;
+		if (confetti_shown || !ui_settings.AnimationsEnabled())
+			return;
+		confetti_shown = true;
+
+		Canvas canvas = ConfettiCanvas();
+		double width = canvas.ActualWidth() > 0 ? canvas.ActualWidth() : 800;
+		double height = canvas.ActualHeight() > 0 ? canvas.ActualHeight() : 600;
+		Media::RectangleGeometry clip;
+		clip.Rect({ 0, 0, (float)width, (float)height });
+		canvas.Clip(clip);
+
+		std::vector<Windows::UI::Color> colors = {
+			ui_settings.GetColorValue(Windows::UI::ViewManagement::UIColorType::Accent),
+			{ 255, 255, 196, 0 }, { 255, 255, 64, 129 }, { 255, 0, 200, 255 }, { 255, 76, 217, 100 } };
+		std::mt19937 random{ std::random_device{}() };
+		auto between = [&random](double low, double high) { return std::uniform_real_distribution<double>(low, high)(random); };
+
+		Media::Animation::Storyboard storyboard;
+		auto animate = [&storyboard](DependencyObject const& target, hstring const& property, double from, double to, double begin, double duration) {
+			Media::Animation::DoubleAnimation animation;
+			animation.From(from);
+			animation.To(to);
+			animation.BeginTime(TimeSpan(std::chrono::milliseconds((int)(begin * 1000))));
+			animation.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds((int)(duration * 1000))));
+			Media::Animation::Storyboard::SetTarget(animation, target);
+			Media::Animation::Storyboard::SetTargetProperty(animation, property);
+			storyboard.Children().Append(animation);
+		};
+		for (int i = 0; i < 40; i++)
+		{
+			Shapes::Rectangle piece;
+			piece.Width(between(5, 9));
+			piece.Height(between(8, 14));
+			piece.Fill(Media::SolidColorBrush(colors[i % colors.size()]));
+			piece.RenderTransformOrigin({ 0.5f, 0.5f });
+			Media::CompositeTransform transform;
+			transform.TranslateY(-20);
+			piece.RenderTransform(transform);
+			Canvas::SetLeft(piece, between(0, width));
+			canvas.Children().Append(piece);
+
+			double begin = between(0, 0.6), duration = between(2.0, 2.4);	// all pieces are down after about 3 seconds
+			animate(transform, L"TranslateY", -20, height + 20, begin, duration);
+			animate(transform, L"TranslateX", 0, between(-80, 80), begin, duration);
+			animate(transform, L"Rotation", between(0, 360), between(-540, 540), begin, duration);
+		}
+		storyboard.Completed([canvas](auto&&, auto&&) { canvas.Children().Clear(); });
+		storyboard.Begin();
 	}
 }

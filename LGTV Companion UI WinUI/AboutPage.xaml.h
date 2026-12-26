@@ -14,7 +14,18 @@ namespace winrt::LGTVCompanionUI::implementation
 
 		fire_and_forget OnUpdateClick(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
 
+		// easter eggs
+		void OnPageLoaded(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::RoutedEventArgs const&);
+		void OnCardPressed(Windows::Foundation::IInspectable const&, Microsoft::UI::Xaml::Input::PointerRoutedEventArgs const&);
+
 	private:
+		void ShowBirthday();
+		std::vector<std::chrono::steady_clock::time_point> icon_taps_;
+		bool crt_playing_ = false;
+		winrt::event_token crt_completed_{};
+		void ShowCrtQuip(bool show);
+		Microsoft::UI::Dispatching::DispatcherQueueTimer crt_quip_timer_{ nullptr };
+
 		fire_and_forget CheckForUpdateAsync();
 		void ShowUpdateStatus(hstring const& text, bool busy);
 

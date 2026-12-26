@@ -18,10 +18,7 @@ namespace
 		return GetMonitorInfo(monitor, &info) && PtInRect(&info.rcWork, title);
 	}
 
-	// A placement saved on another display layout (e.g. a laptop screen before it was docked) can be
-	// larger than the display it opens on: shrink it to the work area of that display and move it
-	// fully onto it. The rectangle is in workspace coordinates, which differ from screen coordinates
-	// by the taskbar when it is at the top or left of the primary display.
+
 	void fitIntoWorkArea(RECT& rect)
 	{
 		MONITORINFO primary = { sizeof(primary) };

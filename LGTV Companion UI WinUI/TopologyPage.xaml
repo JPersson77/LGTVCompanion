@@ -5,11 +5,22 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <StackPanel Style="{StaticResource PageTitlePanelStyle}">
                     <TextBlock Text="Multi-monitor" Style="{StaticResource PageTitleTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Click="OnHelpClick" AutomationProperties.Name="More about Multi-monitor" ToolTipService.ToolTip="More about Multi-monitor" />
                 </StackPanel>
+                <TextBlock Text="For PCs with more than one display: each TV powers on and off when you enable or disable its display in Windows." Style="{StaticResource PageDescriptionStyle}" />
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
@@ -19,13 +30,18 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Support Windows multi-monitor topology" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
-                                <TextBlock Text="A device powers off when its display is disabled in Windows, and on when it is enabled. &quot;Always Ready&quot; must be enabled on the TV (2022 models and later)." Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Power TVs with their displays in Windows" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="A TV powers off when its display is disabled in Windows, and on when it is enabled again. Needs a 2022 or later model with &quot;Always Ready&quot; turned on." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Click="OnHelpClick" AutomationProperties.Name="Learn more about Multi-monitor" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                                 <TextBlock x:Name="TopologyHint" Visibility="Collapsed" Margin="0,4,0,0"
-                                           Text="Available once a device is matched to a display with the configuration guide below."
+                                           Text="To turn this on, first match your TVs to their displays with the configuration guide below."
                                            Style="{StaticResource RowDescriptionStyle}" FontStyle="Italic" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="TopologySwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnTopologyToggled" />
+                            <ToggleSwitch x:Name="TopologySwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnTopologyToggled" AutomationProperties.Name="Power TVs with their displays in Windows" />
                         </Grid>
                         <Border Style="{StaticResource RowDividerStyle}" />
                         <Grid Style="{StaticResource SubRowStyle}">
@@ -34,10 +50,10 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Restore the topology configuration at the logon screen" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Apply the last known configuration during system boot, instead of after the user has logged in" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Apply the display configuration at the sign-in screen" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="As soon as Windows starts, turn each TV on or off to match the last known display configuration, instead of waiting until you sign in." Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
-                            <ToggleSwitch x:Name="LogonSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
+                            <ToggleSwitch x:Name="LogonSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" AutomationProperties.Name="Apply the display configuration at the sign-in screen" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -51,7 +67,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Match the devices to the displays of this PC" Style="{StaticResource RowTitleStyle}" />
+                                <TextBlock Text="Match your TVs to the displays of this PC" Style="{StaticResource RowTitleStyle}" />
                                 <TextBlock x:Name="StatusText" Style="{StaticResource RowDescriptionStyle}" />
                             </StackPanel>
                             <HyperlinkButton x:Name="GuideStartButton" Grid.Column="1" Content="Configuration guide" VerticalAlignment="Center" Click="OnGuideStartClick" />
@@ -65,7 +81,7 @@
                                 <BreadcrumbBar x:Name="GuideCrumbs" ItemClicked="OnGuideCrumbClicked" />
                                 <TextBlock x:Name="GuideTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                 <TextBlock x:Name="GuideText" Style="{StaticResource RowTitleStyle}" />
-                                <ComboBox x:Name="GuideCombo" Header="This window is now shown on the display of" MinWidth="320" Visibility="Collapsed" />
+                                <ComboBox x:Name="GuideCombo" Header="This window is now on" MinWidth="320" Visibility="Collapsed" />
                                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                                     <Button Content="Cancel" Click="OnGuideCancelClick" />
                                     <Button x:Name="GuideNextButton" Content="Start" Style="{StaticResource AccentButtonStyle}" Click="OnGuideNextClick" />

@@ -112,10 +112,10 @@ namespace winrt::LGTVCompanionUI::implementation
 		RestartStringsList().Children().Clear();
 		if (list.empty())
 		{
-			RestartStringsInfo().Text(L"Automatic. The app can tell a restart from a shutdown on this system.");
+			RestartStringsInfo().Text(L"The app can automatically tell a restart from a shutdown on this system.");
 			return;
 		}
-		RestartStringsInfo().Text(L"Tick every word or phrase that refers to a restart, and leave the others unticked.");
+		RestartStringsInfo().Text(L"Select every word or phrase that refers to a restart or reboot, and leave the others cleared.");
 		for (auto const& entry : list)
 		{
 			CheckBox box;
@@ -169,12 +169,12 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (topic == L"updates")
 			helpers::ShowHelp(sender, L"Updates", strings::HelpUpdates);
 		else if (topic == L"power")
-			helpers::ShowHelp(sender, L"Power on", strings::HelpPowerOn);
+			helpers::ShowHelp(sender, L"Power on timeout", strings::HelpPowerOn);
 		else if (topic == L"timing")
-			helpers::ShowHelp(sender, L"Shutdown options", strings::HelpShutdownTiming);
+			helpers::ShowHelp(sender, L"Shutdown timing", strings::HelpShutdownTiming);
 		else if (restart_strings_.empty())
-			helpers::ShowHelp(sender, L"Shutdown options", strings::HelpRestartStringsAutomatic);
+			helpers::ShowHelp(sender, L"Restart detection", strings::HelpRestartStringsAutomatic);
 		else
-			helpers::ShowHelp(sender, L"Shutdown options", strings::HelpRestartStringsManualFlyout, L"Contribute to the dictionary", RESTARTWORDSLINK);
+			helpers::ShowHelp(sender, L"Restart detection", strings::HelpRestartStringsManualFlyout, L"Contribute to the dictionary", RESTARTWORDSLINK);
 	}
 }

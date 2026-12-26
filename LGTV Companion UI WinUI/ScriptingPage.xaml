@@ -5,11 +5,22 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer>
         <Grid Padding="{StaticResource PagePadding}">
-            <StackPanel MaxWidth="{StaticResource PageMaxWidth}">
+            <!-- the content is at most PageMaxWidth wide and starts at the left, like Windows Settings: centred, it jumped
+                 sideways when the navigation pane opened or closed on a wide window -->
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="{StaticResource PageMaxWidth}" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <!-- cards glide to their new place when something above them opens, closes or appears -->
+                <StackPanel.ChildrenTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False" />
+                    </TransitionCollection>
+                </StackPanel.ChildrenTransitions>
                 <StackPanel Style="{StaticResource PageTitlePanelStyle}">
                     <TextBlock Text="Scripting &amp; API" Style="{StaticResource PageTitleTextStyle}" />
-                    <Button Style="{StaticResource InfoButtonStyle}" Tag="api" Click="OnHelpClick" AutomationProperties.Name="More about Scripting &amp; API" ToolTipService.ToolTip="More about Scripting &amp; API" />
                 </StackPanel>
+                <TextBlock Text="Control the TVs from the command line, scripts and other applications, and let them react to power events of this PC." Style="{StaticResource PageDescriptionStyle}" />
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
                         <Grid Style="{StaticResource RowStyle}">
@@ -18,8 +29,13 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="Send events to external scripts or applications" Style="{StaticResource RowTitleStyle}" />
-                                <TextBlock Text="Scripts and other applications are notified of power events through a named pipe, and can send commands to the devices" Style="{StaticResource RowDescriptionStyle}" />
+                                <TextBlock Text="Send events to external scripts or applications" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <RichTextBlock Style="{StaticResource RowDescriptionRichStyle}">
+                                    <Paragraph>
+                                        <Run Text="Scripts and other applications are notified of power events through a named pipe, and can send commands to the devices." />
+                                        <InlineUIContainer><HyperlinkButton Style="{StaticResource LearnMoreButtonStyle}" Tag="api" Click="OnHelpClick" AutomationProperties.Name="Learn more about Scripting &amp; API" /></InlineUIContainer>
+                                    </Paragraph>
+                                </RichTextBlock>
                             </StackPanel>
                             <ToggleSwitch x:Name="ApiSwitch" Grid.Column="1" Style="{StaticResource RowToggleStyle}" Toggled="OnToggled" />
                         </Grid>

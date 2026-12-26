@@ -18,6 +18,8 @@ namespace
 {
 	// order of the Wake-on-LAN radio buttons
 	constexpr int WAKE_METHODS[] = { WOL_TYPE_AUTO, WOL_TYPE_NETWORKBROADCAST, WOL_TYPE_IP, WOL_TYPE_SUBNETBROADCAST };
+	// the adapter list entry of a saved adapter that is not connected right now
+	constexpr wchar_t ADAPTER_NOT_CONNECTED[] = L"(adapter not connected)";
 }
 
 namespace winrt::LGTVCompanionUI::implementation
@@ -72,7 +74,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		}
 		if (device.network_interface_luid != 0 && adapter == 0)
 		{
-			adapters_.push_back({ L"(adapter not connected)", device.network_interface_luid });
+			adapters_.push_back({ ADAPTER_NOT_CONNECTED, device.network_interface_luid });
 			AdapterCombo().Items().Append(box_value(hstring(adapters_.back().name)));
 			adapter = (int)adapters_.size();
 		}
@@ -93,11 +95,22 @@ namespace winrt::LGTVCompanionUI::implementation
 	{
 		SubnetBox().IsEnabled(WakeMethod().SelectedIndex() == 3);
 		DelayBox().IsEnabled(SetInputSwitch().IsOn());
-		// the collapsed Wake-on-LAN card shows the chosen method
+		// the collapsed Wake-on-LAN card shows the chosen method and adapter
 		int method = WakeMethod().SelectedIndex();
 		auto items = WakeMethod().Items();
 		if (method >= 0 && method < (int)items.Size())
-			WakeSummary().Text(unbox_value_or<hstring>(items.GetAt(method).as<RadioButton>().Content(), L""));
+		{
+			std::wstring summary(unbox_value_or<hstring>(items.GetAt(method).as<RadioButton>().Content(), L""));
+			int adapter = AdapterCombo().SelectedIndex();
+			if (adapter > 0 && adapter <= (int)adapters_.size())
+			{
+				std::wstring const& name = adapters_[adapter - 1].name;
+				summary += name == ADAPTER_NOT_CONNECTED ? L" method, sent from an adapter that is not connected" : L" method, sent from adapter " + name;
+			}
+			else
+				summary += L" method, sent from any adapter";
+			WakeSummary().Text(hstring(summary + L"."));
+		}
 	}
 
 	void DevicePage::Commit()
@@ -165,7 +178,18 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (args.Index() == 0)
 			AppState::Get().navigate(L"devices", -1);
 	}
-	void DevicePage::OnTextChanged(IInspectable const&, TextChangedEventArgs const&) { Commit(); }
+	void DevicePage::OnTextChanged(IInspectable const& sender, TextChangedEventArgs const&)
+	{
+		// Easter egg 
+		if (sender == NameBox())
+		{
+			std::wstring name(NameBox().Text());
+			size_t first = name.find_first_not_of(L" \t");
+			name = first == std::wstring::npos ? L"" : name.substr(first, name.find_last_not_of(L" \t") - first + 1);
+			NameHint().Text(tools::tolower(name) == L"wisely" ? L"A wise choice." : L"The name shown in the app, choose wisely.");
+		}
+		Commit();
+	}
 	void DevicePage::OnSelectionChanged(IInspectable const&, SelectionChangedEventArgs const&) { Commit(); }
 	void DevicePage::OnToggled(IInspectable const&, RoutedEventArgs const&) { Commit(); }
 	void DevicePage::OnNumberChanged(NumberBox const&, NumberBoxValueChangedEventArgs const&) { Commit(); }
@@ -176,7 +200,7 @@ namespace winrt::LGTVCompanionUI::implementation
 		if (topic == L"device")
 			helpers::ShowHelp(sender, L"Device information", strings::HelpDevice);
 		else if (topic == L"network")
-			helpers::ShowHelp(sender, L"Network options", strings::HelpNetwork);
+			helpers::ShowHelp(sender, L"Wake-on-LAN", strings::HelpNetwork);
 		else if (topic == L"connection")
 			helpers::ShowHelp(sender, L"Connection", strings::HelpConnection);
 		else
