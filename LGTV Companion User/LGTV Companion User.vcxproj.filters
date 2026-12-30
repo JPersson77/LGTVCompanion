@@ -36,6 +36,9 @@
     <ClInclude Include="..\Common\ipc_v2.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="..\Common\window_theme.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="daemon.cpp">

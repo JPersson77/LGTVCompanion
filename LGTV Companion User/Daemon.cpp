@@ -31,12 +31,11 @@
 #include <tchar.h>
 #include <hidusage.h>
 #include <initguid.h>
+#include <devpkey.h>
 #include <usbiodef.h>
 #include <Dbt.h>
 #include <Hidsdi.h>
 #include <hidpi.h>
-#include <unordered_map>
-#include <unordered_set>
 #include <algorithm>
 #include <Shobjidl.h>
 #include <ctime>
@@ -49,6 +48,7 @@
 #pragma comment(lib, "hid.lib")
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "ntdll.lib")
+#pragma comment(lib, "Cfgmgr32.lib")
 
 #define			APPNAME_SHORT							L"LGTVdaemon"
 #define			APPNAME_FULL							L"LGTV Companion Daemon"
@@ -62,7 +62,8 @@
 #define			TIMER_REMOTE_DISCONNECT					25
 #define			TIMER_REMOTE_DISCONNECT2				26
 #define         TIMER_MAIN_DELAY_WHEN_BUSY				1000
-#define         TIMER_MAIN_DELAY_WHEN_IDLE				50
+#define         TIMER_MAIN_DELAY_WHEN_IDLE				500
+#define         TIMER_MAIN_DELAY_FALLBACK_CHECK			50		// used while idle, when GetLastInputInfo() needs to be sampled closely
 #define         TIMER_REMOTE_DELAY						3000
 #define         TIMER_TOPOLOGY_DELAY					8000
 #define         TIMER_VERSIONCHECK_DELAY				30000
@@ -97,11 +98,20 @@
 #define			SUNSHINE_INDEX_APOLLO					1
 #define			SUNSHINE_INDEX_VIBEPOLLO				2
 #define			HID_VENDOR_ID_VALVE						0x28DE
+// Steam Controller 2 products, per SDL's usb_ids.h
+#define			HID_PRODUCT_ID_TRITON					0x1302	// wired
+#define			HID_PRODUCT_ID_TRITON_BLE				0x1303
+#define			HID_PRODUCT_ID_PUCK						0x1304
+#define			HID_PRODUCT_ID_NEREID					0x1305	// another dongle
+#define			HID_VALVE_USAGE_PUCK_CONTACTS			0x0002	// charging contacts of the Puck, not a controller
 // Steam Controller 2 ("Triton") vendor HID input report IDs, per SDL's steam/controller_structs.h
 #define			HID_VALVE_TRITON_STATE					0x42
 #define			HID_VALVE_TRITON_STATE_BLE				0x45
 #define			HID_VALVE_TRITON_STATE_TIMESTAMP		0x47
+
+#define			UNKNOWN_REPORTS_LOG_DELAY				(10 * 1000)
 #define			HID_USAGE_PAGE_VENDOR_FIRST				0xFF00
+#define			CONTROLLER_ACTIVE_LOG_INTERVAL			(10 * 60 * 1000)
 
 
 struct DisplayInfo {					// Display info
@@ -124,11 +134,9 @@ struct RemoteWrapper {					// Remote streaming info
 	std::vector<std::string>			Sunshine_Log_Active;	// log file currently being written to
 	std::vector<uintmax_t>				Sunshine_Log_Sizes;
 
-	// Streaming hosts writing a sunshine style log. The install directory is read from the
-	// registry, either from the default value of the key or from a named value.
 	struct SunshineHost {
 		std::string						registry_key;
-		std::string						registry_value;	// "" = default value of the key
+		std::string						registry_value;	
 	};
 	const std::vector<SunshineHost>		sunshine_list{
 	{ "SOFTWARE\\LizardByte\\Sunshine", "" },	//sunshine reg location
@@ -144,51 +152,71 @@ struct RemoteWrapper {					// Remote streaming info
 } Remote;
 
 struct ControllerInfo { // Cache for raw input data stuff
-	HANDLE hDevice = NULL;
-	PHIDP_PREPARSED_DATA ppd = NULL;
-	HIDP_CAPS caps = { 0 };
-	std::vector<int> axis_value;
-	std::vector<BYTE> last_hid_report;
-	DWORD vendor_id = 0;
-	USHORT usage_page = 0;
-	USHORT usage = 0;
+	std::wstring device_path;
+	bool ignored = false; // vendor-defined collection which is not suported
+	std::vector<BYTE>				preparsed_data; // empty if not available
+	std::vector<HIDP_BUTTON_CAPS>	button_caps;
+	std::vector<HIDP_VALUE_CAPS>	value_caps;
+	std::vector<USAGE>				usages; // buffer for the pressed buttons, sized for button_caps[0]
+	std::vector<int>				axis_value; // same size as value_caps
+	std::array<BYTE, 32>			last_report = { 0 }; // vendor defined path only, holds the longest relevant part of a state report
+	std::set<BYTE>					unknown_report_ids; // vendor-defined path only
+	DWORD							last_report_size = 0;
+	BYTE							last_report_id = 0;
+	DWORD							vendor_id = 0;
+	DWORD							product_id = 0;
+	USHORT							usage_page = 0;
+	USHORT							usage = 0;
+	std::wstring					name; // for the log
+	DWORD							unknown_reports_since = 0;
+	bool							unknown_reports_logged = false;
+	bool							state_report_seen = false;
+
+	// Always derived from the buffer of this very object, so that the struct can be copied safely
+	PHIDP_PREPARSED_DATA ppd() { return preparsed_data.empty() ? NULL : reinterpret_cast<PHIDP_PREPARSED_DATA>(preparsed_data.data()); }
+	bool isValveVendorCollection() const { return vendor_id == HID_VENDOR_ID_VALVE && usage_page >= HID_USAGE_PAGE_VENDOR_FIRST; }
 };
 
 // Globals:
-HINSTANCE                       h_instance;  // current instance
-HWND                            h_main_wnd = NULL;
-bool                            user_is_idle = false;
-bool                            daemon_is_visible = true;
-HANDLE                          h_pipe = INVALID_HANDLE_VALUE;
-UINT							custom_shellhook_message;
-UINT							custom_daemon_restart_message;
-UINT							custom_daemon_close_message;
-UINT							custom_daemon_idle_message;
-UINT							custom_daemon_unidle_message;
-UINT							custom_updater_close_message;
-UINT							manual_user_idle_mode = 0;
-HBRUSH                          h_backbrush;
-window_theme::Theme             theme;
-std::vector<RECT>               cards;      // the rounded cards drawn behind the text boxes
-time_t							time_of_last_topology_change = 0;
-DWORD							time_of_last_raw_input = 0;
-DWORD							time_of_last_mouse_sample = 0;
-DWORD							time_of_last_input_info = 0;
-time_t							time_of_last_version_check = 0;
-DWORD							last_input = 0;
-DWORD							time_of_last_controller_tick = 0;
-int								number_of_mouse_checks = 0;
-bool							last_input_was_ignored = false;
-bool							windows_power_status_on = false;
-bool							windows_power_status_on_when_remote_connect = false;
-inline static std::mutex		copydata_mutex_;
+namespace globals
+{
+	HINSTANCE										h_instance;  // current instance
+	HWND											h_main_wnd = NULL;
+	bool											user_is_idle = false;
+	bool											daemon_is_visible = true;
+	HANDLE											h_pipe = INVALID_HANDLE_VALUE;
+	UINT											custom_shellhook_message;
+	UINT											custom_daemon_restart_message;
+	UINT											custom_daemon_close_message;
+	UINT											custom_daemon_idle_message;
+	UINT											custom_daemon_unidle_message;
+	UINT											custom_updater_close_message;
+	UINT											manual_user_idle_mode = 0;
+	HBRUSH											h_backbrush;
+	window_theme::Theme								theme;
+	std::vector<RECT>								cards;      // the rounded cards drawn behind the text boxes
+	time_t											time_of_last_topology_change = 0;
+	DWORD											time_of_last_raw_input = 0;
+	DWORD											time_of_last_mouse_sample = 0;
+	DWORD											time_of_last_input_info = 0;
+	time_t											time_of_last_version_check = 0;
+	DWORD											last_input = 0;
+	DWORD											timer_main_delay = TIMER_MAIN_DELAY_WHEN_BUSY; // current interval of TIMER_MAIN
+	DWORD											time_of_last_controller_tick = 0;
+	int												number_of_mouse_checks = 0;
+	bool											last_keyboard_input_was_ignored = false;
+	bool											windows_power_status_on = false;
+	bool											windows_power_status_on_when_remote_connect = false;
+	inline static std::mutex						copydata_mutex_;
 
-std::shared_ptr<IpcClient2>		p_pipe_client;
-Preferences						Prefs(CONFIG_FILE);
-std::string						session_id;
-std::unordered_map<std::wstring, ControllerInfo> g_device_cache; // Key = device path
-
-static bool RawInput_ValveVendorReportIsActivity(ControllerInfo& cache, const RAWHID& hid);
+	std::shared_ptr<IpcClient2>						p_pipe_client;
+	Preferences										Prefs(CONFIG_FILE);
+	std::string										session_id;
+	std::unordered_map<HANDLE, ControllerInfo>		g_device_cache;				// Key = raw input device handle, only valid while the device is connected
+	std::unordered_set<std::wstring>				g_logged_devices;			// Device paths already logged, with a prefix for some messages. Not cleared with the cache, to avoid log spam
+	std::unordered_map<DWORD, DWORD>				g_controller_active_logged; // Key = VID/PID, value = tick of the last "keeping the user active" log
+	std::wstring									last_activity_source;		// for the log only
+}
 
 //Application entry point
 int APIENTRY wWinMain(_In_ HINSTANCE Instance,
@@ -203,7 +231,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	HPOWERNOTIFY					rpsn;
 	HDEVNOTIFY						dev_notify = NULL;
 	std::wstring window_title;
-	h_instance = Instance;
+	globals::h_instance = Instance;
 
 	//commandline processing
 	if (lpCmdLine)
@@ -212,9 +240,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 		transform(CommandLineParameters.begin(), CommandLineParameters.end(), CommandLineParameters.begin(), ::tolower);
 
 		if (CommandLineParameters == L"-run_hidden") // launched from task scheduler as hidden
-			daemon_is_visible = false;
+			globals::daemon_is_visible = false;
 		else if (CommandLineParameters == L"-run_visible") // launched from task scheduler as visible
-			daemon_is_visible = true;
+			globals::daemon_is_visible = true;
 		else if (CommandLineParameters == L"-restart") // launched from UI when applying configuration
 		{
 			if (!tools::startScheduledTask(TASK_FOLDER, TASK_DAEMON))
@@ -223,38 +251,28 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 		}
 		else // launched by user
 		{
-			daemon_is_visible = true;
-/*
-			if(!tools::startScheduledTask(TASK_FOLDER, TASK_DAEMON_VISIBLE))
-				MessageBox(NULL, L"Failed to launch the Daemon. The Microsoft Task Scheduler service may be stopped", L"Error", MB_OK | MB_ICONEXCLAMATION);
-			return 0;
-*/
+			globals::daemon_is_visible = true;
 		}
 	}
 	else 
 	{
-		daemon_is_visible = true;
-/*
-		if (!tools::startScheduledTask(TASK_FOLDER, TASK_DAEMON_VISIBLE))
-			MessageBox(NULL, L"Failed to launch the Daemon. The Microsoft Task Scheduler service may be stopped", L"Error", MB_OK | MB_ICONEXCLAMATION);
-		return 0;
-*/
+		globals::daemon_is_visible = true;
 	}
-	custom_shellhook_message = RegisterWindowMessage(L"SHELLHOOK");
-	custom_daemon_restart_message = RegisterWindowMessage(CUSTOM_MESSAGE_RESTART);
-	custom_daemon_close_message = RegisterWindowMessage(CUSTOM_MESSAGE_CLOSE);
-	custom_daemon_idle_message = RegisterWindowMessage(CUSTOM_MESSAGE_IDLE);
-	custom_daemon_unidle_message = RegisterWindowMessage(CUSTOM_MESSAGE_UNIDLE);
-	custom_updater_close_message = RegisterWindowMessage(CUSTOM_MESSAGE_UPD_CLOSE);
+	globals::custom_shellhook_message = RegisterWindowMessage(L"SHELLHOOK");
+	globals::custom_daemon_restart_message = RegisterWindowMessage(CUSTOM_MESSAGE_RESTART);
+	globals::custom_daemon_close_message = RegisterWindowMessage(CUSTOM_MESSAGE_CLOSE);
+	globals::custom_daemon_idle_message = RegisterWindowMessage(CUSTOM_MESSAGE_IDLE);
+	globals::custom_daemon_unidle_message = RegisterWindowMessage(CUSTOM_MESSAGE_UNIDLE);
+	globals::custom_updater_close_message = RegisterWindowMessage(CUSTOM_MESSAGE_UPD_CLOSE);
 
 	// if the app is already running as another process, tell the other process(es) to exit
 	closeExistingProcess();
 
 	// Initiate PipeClient IPC
-	p_pipe_client = std::make_shared<IpcClient2>(PIPENAME, ipcCallback, (LPVOID)NULL);
+	globals::p_pipe_client = std::make_shared<IpcClient2>(PIPENAME, ipcCallback, (LPVOID)NULL);
 
 	// read the configuration file and init prefs
-	if(!Prefs.isInitialised())
+	if(!globals::Prefs.isInitialised())
 	{
 		communicateWithService(L"errorconfig", false);
 		return false;
@@ -267,37 +285,37 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	{
 		DWORD id = (DWORD)*pSessionId;
 		WTSFreeMemory(pSessionId);
-		session_id = std::to_string(id);
+		globals::session_id = std::to_string(id);
 	}
 
 	// create main window (dialog)
-	theme = window_theme::create();	// follows the light or dark app theme of Windows
-	h_backbrush = theme.brush;
-	HICON h_icon = LoadIcon(h_instance, MAKEINTRESOURCE(IDI_ICON1));
+	globals::theme = window_theme::create();	// follows the light or dark app theme of Windows
+	globals::h_backbrush = globals::theme.brush;
+	HICON h_icon = LoadIcon(globals::h_instance, MAKEINTRESOURCE(IDI_ICON1));
 	window_title = APPNAME_FULL;
 	window_title += L" v";
 	window_title += APP_VERSION;
-	h_main_wnd = CreateDialog(h_instance, MAKEINTRESOURCE(IDD_MAIN), NULL, (DLGPROC)WndProc);
-	SetWindowText(h_main_wnd, window_title.c_str());
-	SendMessage(h_main_wnd, WM_SETICON, ICON_BIG, (LPARAM)h_icon);
+	globals::h_main_wnd = CreateDialog(globals::h_instance, MAKEINTRESOURCE(IDD_MAIN), NULL, (DLGPROC)WndProc);
+	SetWindowText(globals::h_main_wnd, window_title.c_str());
+	SendMessage(globals::h_main_wnd, WM_SETICON, ICON_BIG, (LPARAM)h_icon);
 
 	//allow WM_COPYDATA to elevated
 	CHANGEFILTERSTRUCT cfs = { sizeof(cfs), 0 }; 
-	ChangeWindowMessageFilterEx(h_main_wnd, WM_COPYDATA, MSGFLT_ALLOW, &cfs);
+	ChangeWindowMessageFilterEx(globals::h_main_wnd, WM_COPYDATA, MSGFLT_ALLOW, &cfs);
 
 	// start timers
-	if (Prefs.updater_mode_ != PREFS_UPDATER_OFF)
-		SetTimer(h_main_wnd, TIMER_VERSIONCHECK, TIMER_VERSIONCHECK_DELAY, (TIMERPROC)NULL);
-	if (Prefs.topology_support_)
-		SetTimer(h_main_wnd, TIMER_TOPOLOGY, TIMER_TOPOLOGY_DELAY, (TIMERPROC)NULL);
-	if (Prefs.remote_streaming_host_support_)
-		SetTimer(h_main_wnd, TIMER_CHECK_PROCESSES, TIMER_CHECK_PROCESSES_DELAY, (TIMERPROC)NULL);
-	if (Prefs.user_idle_mode_)
+	if (globals::Prefs.updater_mode_ != PREFS_UPDATER_OFF)
+		SetTimer(globals::h_main_wnd, TIMER_VERSIONCHECK, TIMER_VERSIONCHECK_DELAY, (TIMERPROC)NULL);
+	if (globals::Prefs.topology_support_)
+		SetTimer(globals::h_main_wnd, TIMER_TOPOLOGY, TIMER_TOPOLOGY_DELAY, (TIMERPROC)NULL);
+	if (globals::Prefs.remote_streaming_host_support_)
+		SetTimer(globals::h_main_wnd, TIMER_CHECK_PROCESSES, TIMER_CHECK_PROCESSES_DELAY, (TIMERPROC)NULL);
+	if (globals::Prefs.user_idle_mode_)
 	{
-		RawInput_RegisterDevices(h_main_wnd);
-		time_of_last_raw_input = GetTickCount();
-		SetTimer(h_main_wnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_BUSY, (TIMERPROC)NULL);
-		SetTimer(h_main_wnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+		rawInput_RegisterDevices(globals::h_main_wnd);
+		globals::time_of_last_raw_input = GetTickCount();
+		setMainTimer(TIMER_MAIN_DELAY_WHEN_BUSY);
+		SetTimer(globals::h_main_wnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
 	}
 
 	// log some basic info
@@ -307,24 +325,24 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	log(log_message);
 	communicateWithService(L"started", false);
 	log_message = L"Session ID is: ";
-	log_message += tools::widen(session_id);
+	log_message += tools::widen(globals::session_id);
 	log(log_message);
 
 	// register to receive power notifications
-	rsrn = RegisterSuspendResumeNotification(h_main_wnd, DEVICE_NOTIFY_WINDOW_HANDLE);
-	rpsn = RegisterPowerSettingNotification(h_main_wnd, &(GUID_CONSOLE_DISPLAY_STATE), DEVICE_NOTIFY_WINDOW_HANDLE);
+	rsrn = RegisterSuspendResumeNotification(globals::h_main_wnd, DEVICE_NOTIFY_WINDOW_HANDLE);
+	rpsn = RegisterPowerSettingNotification(globals::h_main_wnd, &(GUID_CONSOLE_DISPLAY_STATE), DEVICE_NOTIFY_WINDOW_HANDLE);
 
 	// register to receive device attached/detached messages
 	DEV_BROADCAST_DEVICEINTERFACE NotificationFilter;
-	if (Prefs.remote_streaming_host_support_)
+	if (globals::Prefs.remote_streaming_host_support_)
 	{
 		ZeroMemory(&NotificationFilter, sizeof(NotificationFilter));
 		NotificationFilter.dbcc_size = sizeof(DEV_BROADCAST_DEVICEINTERFACE);
 		NotificationFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
 		memcpy(&(NotificationFilter.dbcc_classguid), &(GUID_DEVINTERFACE_USB_DEVICE), sizeof(struct _GUID));
-		dev_notify = RegisterDeviceNotification(h_main_wnd, &NotificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE);
+		dev_notify = RegisterDeviceNotification(globals::h_main_wnd, &NotificationFilter, DEVICE_NOTIFY_WINDOW_HANDLE);
 
-		WTSRegisterSessionNotification(h_main_wnd, NOTIFY_FOR_ALL_SESSIONS);
+		WTSRegisterSessionNotification(globals::h_main_wnd, NOTIFY_FOR_ALL_SESSIONS);
 
 		Remote.Sunshine_Log_Files = sunshine_GetLogFiles();
 		for (auto& configured : Remote.Sunshine_Log_Files)
@@ -346,7 +364,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	// message loop:
 	while (GetMessage(&msg, NULL, 0, 0))
 	{
-		if (!IsDialogMessage(h_main_wnd, &msg))
+		if (!IsDialogMessage(globals::h_main_wnd, &msg))
 		{
 			TranslateMessage(&msg);
 			DispatchMessage(&msg);
@@ -354,15 +372,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 	}
 
 	//clean up
-	p_pipe_client->terminate();
-	window_theme::destroy(theme);
+	globals::p_pipe_client->terminate();
+	window_theme::destroy(globals::theme);
 	UnregisterSuspendResumeNotification(rsrn);
 	UnregisterPowerSettingNotification(rpsn);
 	if (dev_notify)
 		UnregisterDeviceNotification(dev_notify);
-	if (Prefs.remote_streaming_host_support_)
-		WTSUnRegisterSessionNotification(h_main_wnd);
-	RawInput_ClearCache();
+	if (globals::Prefs.remote_streaming_host_support_)
+		WTSUnRegisterSessionNotification(globals::h_main_wnd);
+	rawInput_ClearCache();
 	return (int)msg.wParam;
 }
 
@@ -370,36 +388,36 @@ int APIENTRY wWinMain(_In_ HINSTANCE Instance,
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
 	// handle intra-app custom messages
-	if (message == custom_daemon_close_message)
+	if (message == globals::custom_daemon_close_message)
 		PostMessage(hWnd, WM_CLOSE, NULL, NULL);
-	else if (message == custom_daemon_restart_message)
+	else if (message == globals::custom_daemon_restart_message)
 	{
 		tools::startScheduledTask(TASK_FOLDER, TASK_DAEMON);
 		PostMessage(hWnd, WM_CLOSE, NULL, NULL);
 	}
-	else if (message == custom_daemon_idle_message)
+	else if (message == globals::custom_daemon_idle_message)
 	{
-		if (Prefs.user_idle_mode_)
+		if (globals::Prefs.user_idle_mode_)
 		{
-			manual_user_idle_mode = APP_USER_IDLE_ON;
-			user_is_idle = true;
-			SetTimer(hWnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_IDLE, (TIMERPROC)NULL);
-			SetTimer(hWnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+			globals::manual_user_idle_mode = APP_USER_IDLE_ON;
+			globals::user_is_idle = true;
+			setMainTimer(TIMER_MAIN_DELAY_FALLBACK_CHECK);
+			SetTimer(hWnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
 			log(L"User forced user idle mode!");
 			communicateWithService(L"useridle", false);
 		}
 		else
 			log(L"Can not force user idle mode, as the feature is not enabled in the global options!");
 	}
-	else if (message == custom_daemon_unidle_message)
+	else if (message == globals::custom_daemon_unidle_message)
 	{
-		if (Prefs.user_idle_mode_)
+		if (globals::Prefs.user_idle_mode_)
 		{
-			manual_user_idle_mode = 0;
-			user_is_idle = false;
-			SetTimer(hWnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_BUSY, (TIMERPROC)NULL);
-			SetTimer(hWnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
-			time_of_last_raw_input = GetTickCount();
+			globals::manual_user_idle_mode = 0;
+			globals::user_is_idle = false;
+			setMainTimer(TIMER_MAIN_DELAY_WHEN_BUSY);
+			SetTimer(hWnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+			globals::time_of_last_raw_input = GetTickCount();
 			log(L"User forced unsetting user idle mode!");
 			communicateWithService(L"userbusy", false);
 		}
@@ -412,20 +430,20 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	case WM_INITDIALOG:
 	{
 		SetCurrentProcessExplicitAppUserModelID(L"JPersson.LGTVCompanion.18");
-		window_theme::apply(hWnd, theme);
+		window_theme::apply(hWnd, globals::theme);
 		SetWindowPos(hWnd, NULL, 0, 0, 480, 300, SWP_NOMOVE );
 		PostMessage(hWnd, APP_SET_MESSAGEFILTER, NULL, NULL);
 
 	}break;
 	case APP_SET_MESSAGEFILTER:
 	{
-		ChangeWindowMessageFilterEx(hWnd, custom_daemon_restart_message, MSGFLT_ALLOW, NULL);
-		ChangeWindowMessageFilterEx(hWnd, custom_daemon_idle_message, MSGFLT_ALLOW, NULL);
-		ChangeWindowMessageFilterEx(hWnd, custom_daemon_unidle_message, MSGFLT_ALLOW, NULL);
-		ChangeWindowMessageFilterEx(hWnd, custom_daemon_close_message, MSGFLT_ALLOW, NULL);
-		if (daemon_is_visible)
+		ChangeWindowMessageFilterEx(hWnd, globals::custom_daemon_restart_message, MSGFLT_ALLOW, NULL);
+		ChangeWindowMessageFilterEx(hWnd, globals::custom_daemon_idle_message, MSGFLT_ALLOW, NULL);
+		ChangeWindowMessageFilterEx(hWnd, globals::custom_daemon_unidle_message, MSGFLT_ALLOW, NULL);
+		ChangeWindowMessageFilterEx(hWnd, globals::custom_daemon_close_message, MSGFLT_ALLOW, NULL);
+		if (globals::daemon_is_visible)
 			SetWindowPos(hWnd, HWND_TOP, 0, 0, 481, 301, SWP_NOMOVE);
-			ShowWindow(h_main_wnd, daemon_is_visible ? SW_SHOWNORMAL : SW_HIDE);
+			ShowWindow(globals::h_main_wnd, globals::daemon_is_visible ? SW_SHOWNORMAL : SW_HIDE);
 	}break;
 
 	case WM_INPUT:
@@ -433,17 +451,23 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		if (!lParam)
 			return 0;
 		DWORD tick_now = GetTickCount();
-		if ((tick_now - time_of_last_raw_input) < TIMER_MAIN_DELAY_WHEN_BUSY)
+
+		// skip if user activity was already detected within previous 1000ms
+		if ((tick_now - globals::time_of_last_raw_input) < TIMER_MAIN_DELAY_WHEN_BUSY)
 		{
 			return 0;
 		}
+
+		//get raw input into buffer
 		HRAWINPUT h_raw_input = reinterpret_cast<HRAWINPUT>(lParam);
 		UINT size = 0;
 		if (GetRawInputData(h_raw_input, RID_INPUT, nullptr, &size, sizeof(RAWINPUTHEADER)) == -1)
 			return 0;
 		if (size == 0)
 			return 0;
-		std::vector<BYTE> buffer(size);
+		static std::vector<BYTE> buffer; 
+		if (buffer.size() < size)
+			buffer.resize(size);
 		if (GetRawInputData(h_raw_input, RID_INPUT, buffer.data(), &size, sizeof(RAWINPUTHEADER)) != size) 
 			return 0;
 		PRAWINPUT raw = reinterpret_cast<PRAWINPUT>(buffer.data());
@@ -451,144 +475,124 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		// Was a key pressed?
 		if (raw->header.dwType == RIM_TYPEKEYBOARD)
 		{
-			if (Prefs.user_idle_mode_ignored_keys_)
+			if (globals::Prefs.user_idle_mode_ignored_keys_)
 			{
 				DWORD key_code = tools::keyCodeFromRawKeyboard(raw->data.keyboard);
-				if (std::find(Prefs.ignored_keys.begin(), Prefs.ignored_keys.end(), key_code) != Prefs.ignored_keys.end())
+				if (std::find(globals::Prefs.ignored_keys.begin(), globals::Prefs.ignored_keys.end(), key_code) != globals::Prefs.ignored_keys.end())
 				{
-					last_input_was_ignored = true;
+					globals::last_keyboard_input_was_ignored = true;
 					return 0;
 				}
 			}
-			last_input_was_ignored = false;
-			time_of_last_raw_input = tick_now;
+			recordActivity(tick_now, L"keyboard");
 			return 0;
 		}
 		// Was the mouse moved?
 		else if (raw->header.dwType == RIM_TYPEMOUSE)
 		{
 			// avoid accidental mouse-wake
-			if (tick_now - time_of_last_mouse_sample < 25)
+			if (tick_now - globals::time_of_last_mouse_sample < 25)
 				break;
-			if (tick_now - time_of_last_mouse_sample > 500)
-				number_of_mouse_checks = 1;
+			if (tick_now - globals::time_of_last_mouse_sample > 500)
+				globals::number_of_mouse_checks = 1;
 			else
-				number_of_mouse_checks++;
-			if (number_of_mouse_checks >= 3)
-			{
-				last_input_was_ignored = false;
-				time_of_last_raw_input = tick_now;
-			}
-			time_of_last_mouse_sample = tick_now;
+				globals::number_of_mouse_checks++;
+			if (globals::number_of_mouse_checks >= 3)
+				recordActivity(tick_now, L"mouse");
+			globals::time_of_last_mouse_sample = tick_now;
 			return 0;
 		}
 		// If not mouse or keyboard, then a controller was used
 		else
 		{
-			UINT nameSize = 0;
-			if (GetRawInputDeviceInfo(raw->header.hDevice, RIDI_DEVICENAME, nullptr, &nameSize) != 0)
-				return 0;
-			std::vector<WCHAR> deviceName(nameSize);
-			if (GetRawInputDeviceInfo(raw->header.hDevice, RIDI_DEVICENAME, deviceName.data(), &nameSize) < 0)
+			if (raw->header.hDevice == NULL) // injected input
 				return 0;
 			// Check if controller exists in cache or perform initialization
-			std::wstring devicePath(deviceName.data());
-			auto it = g_device_cache.find(devicePath);
-			if (it == g_device_cache.end()) {
-				if (!RawInput_AddToCache(devicePath, raw->header.hDevice))
+			auto it = globals::g_device_cache.find(raw->header.hDevice);
+			if (it == globals::g_device_cache.end()) {
+				const std::wstring devicePath = rawInput_GetDevicePath(raw->header.hDevice);
+				if (devicePath.empty() || !rawInput_AddToCache(devicePath, raw->header.hDevice))
 					return 0;
-				it = g_device_cache.find(devicePath); // Re-check after insertion attempt
-				if (it == g_device_cache.end())
+				it = globals::g_device_cache.find(raw->header.hDevice); // Re-check after insertion attempt
+				if (it == globals::g_device_cache.end())
 					return 0;
 			}
 			ControllerInfo& cache = it->second;
+			if (cache.ignored)
+				return 0;
+
+			// Valve path
 			// Valve vendor-defined collections (Steam Controller 2) expose opaque data which
-			// cannot be interpreted via the generic button/axis path below. They stream
+			// cannot be interpreted via the generic button/axis path (below). They stream
 			// continuously (sequence number, gyro/accelerometer), so only the user-actuated
 			// fields of the known state reports may count as activity.
-			if (cache.vendor_id == HID_VENDOR_ID_VALVE && cache.usage_page >= HID_USAGE_PAGE_VENDOR_FIRST)
+			if (cache.isValveVendorCollection())
 			{
-				if (RawInput_ValveVendorReportIsActivity(cache, raw->data.hid))
-				{
-					last_input_was_ignored = false;
-					time_of_last_raw_input = tick_now;
-				}
+				std::wstring trigger;
+				if (rawInput_ValveVendorReportIsUserActivity(cache, raw->data.hid, trigger))
+					rawInput_SetControllerActivity(cache, tick_now, trigger);
+				rawInput_LogUnknownValveReports(cache, raw->data.hid.dwSizeHid, tick_now);
 				return 0;
 			}
-			// Check whether a digital button was pressed on the controller
-			if (cache.caps.NumberInputButtonCaps > 0)
-			{
-				std::vector<HIDP_BUTTON_CAPS> buttonCaps(cache.caps.NumberInputButtonCaps);
-				USHORT buttonCapsLength = cache.caps.NumberInputButtonCaps;
-				if (HidP_GetButtonCaps(HidP_Input, buttonCaps.data(), &buttonCapsLength, cache.ppd) == HIDP_STATUS_SUCCESS)
-				{
-					ULONG usageLength = buttonCaps[0].Range.UsageMax - buttonCaps[0].Range.UsageMin + 1;
-					if(usageLength > 0)
-					{
-						std::vector<USAGE> usages(usageLength);
-						if (HidP_GetUsages(HidP_Input, buttonCaps[0].UsagePage, 0, usages.data(), &usageLength, cache.ppd,
-							reinterpret_cast<PCHAR>(raw->data.hid.bRawData), raw->data.hid.dwSizeHid) == HIDP_STATUS_SUCCESS)
-						{
-							if (usageLength > 0)
-							{
-								last_input_was_ignored = false;
-								time_of_last_raw_input = tick_now;
-								return 0;
-							}
-						}
-					}
-				}
-			}
-			// avoid accidental wake
-			if (tick_now - time_of_last_controller_tick < 5)
-			{
-				return 0;
-			}
-			time_of_last_controller_tick = tick_now;
-			if (cache.caps.NumberInputValueCaps > 0)
-			{
-				std::vector<HIDP_VALUE_CAPS> valueCaps(cache.caps.NumberInputValueCaps);
-				USHORT valueCapsLength = cache.caps.NumberInputValueCaps;
-				if (cache.axis_value.size() != valueCapsLength)
-				{
-					cache.axis_value.clear();
-					cache.axis_value.assign(valueCapsLength, -1);
-				}
 
-				if (HidP_GetValueCaps(HidP_Input, valueCaps.data(), &valueCapsLength, cache.ppd) == HIDP_STATUS_SUCCESS) 
+			// Generic path below (XBOX, PS5, ...)
+			// Check whether a digital button was pressed on the controller
+			if (!cache.usages.empty())
+			{
+				ULONG usageLength = (ULONG)cache.usages.size();
+				if (HidP_GetUsages(HidP_Input, cache.button_caps[0].UsagePage, 0, cache.usages.data(), &usageLength, cache.ppd(),
+					reinterpret_cast<PCHAR>(raw->data.hid.bRawData), raw->data.hid.dwSizeHid) == HIDP_STATUS_SUCCESS
+					&& usageLength > 0)
 				{
-					for (USHORT i = 0; i < valueCapsLength; ++i)
-					{
-						//ps5-fix
-						if (i == 6 || i == 8)
-							continue;
-						ULONG value;
-						if (HidP_GetUsageValue(HidP_Input, valueCaps[i].UsagePage, 0, valueCaps[i].Range.UsageMin, &value, cache.ppd,
-							reinterpret_cast<PCHAR>(raw->data.hid.bRawData), raw->data.hid.dwSizeHid) == HIDP_STATUS_SUCCESS) 
-						{
-							// Scale to normalized range
-							int scaledValue = value;
-							if (valueCaps[i].LogicalMin < valueCaps[i].LogicalMax)
-							{
-								LONG min = valueCaps[i].LogicalMin;
-								LONG max = valueCaps[i].LogicalMax;
-								scaledValue = (int)((value - min) * 65535 / (max - min));
-							}
-							// check if sticks were moved
-							if (cache.axis_value[i] != -1)
-							{
-								if (abs(cache.axis_value[i] - scaledValue) >= (int)(0.045 * 65535)) // sensitivity of the input detection
-								{
-									last_input_was_ignored = false;
-									time_of_last_raw_input = tick_now;
-								}
-							}
-							cache.axis_value[i] = scaledValue;
-						}
-					}
+					rawInput_SetControllerActivity(cache, tick_now, L"button " + std::to_wstring(cache.usages[0]) + L" pressed");
+					return 0;
 				}
 			}
+			// avoid accidental wake (sticks)
+			if (tick_now - globals::time_of_last_controller_tick < 5)
+			{
+				return 0;
+			}
+			globals::time_of_last_controller_tick = tick_now;
+			std::wstring trigger; // the first axis that was moved
+			for (size_t i = 0; i < cache.value_caps.size(); ++i)
+			{
+				//ps5-fix
+				if (i == 6 || i == 8)
+					continue;
+				const HIDP_VALUE_CAPS& valueCaps = cache.value_caps[i];
+				ULONG value;
+				if (HidP_GetUsageValue(HidP_Input, valueCaps.UsagePage, 0, valueCaps.Range.UsageMin, &value, cache.ppd(),
+					reinterpret_cast<PCHAR>(raw->data.hid.bRawData), raw->data.hid.dwSizeHid) == HIDP_STATUS_SUCCESS)
+				{
+					// Scale to normalized range
+					int scaledValue = value;
+					if (valueCaps.LogicalMin < valueCaps.LogicalMax)
+					{
+						LONG min = valueCaps.LogicalMin;
+						LONG max = valueCaps.LogicalMax;
+						scaledValue = (int)((value - min) * 65535 / (max - min));
+					}
+					// check if sticks were moved
+					if (cache.axis_value[i] != -1)
+					{
+						const int change = abs(cache.axis_value[i] - scaledValue);
+						if (change >= (int)(0.045 * 65535) && trigger.empty()) // sensitivity of the input detection
+							trigger = rawInput_FormatAxisRelativeChange(L"axis " + std::to_wstring(i), change);
+					}
+					cache.axis_value[i] = scaledValue;
+				}
+			}
+			if (!trigger.empty())
+				rawInput_SetControllerActivity(cache, tick_now, trigger);
 		}
+		return 0;
+	}break;
+
+	case WM_INPUT_DEVICE_CHANGE:
+	{
+		// A controller was connected or disconnected. Windows may reuse the handle for another device
+		globals::g_device_cache.erase(reinterpret_cast<HANDLE>(lParam));
 		return 0;
 	}break;
 
@@ -602,7 +606,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			{
 			case IDC_BUTTON2:
 			{
-				daemon_is_visible = false;
+				globals::daemon_is_visible = false;
 				ShowWindow(hWnd, SW_HIDE);
 			}break;
 			case IDC_TESTBUTTON:
@@ -626,28 +630,45 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		{
 		case TIMER_MAIN:
 		{
-			static bool jitter_detected = false;
-			static int jitter_count = 0;
-			static bool using_fallback = false;
-			static int fallback_count = 0;
-			DWORD time_now = GetTickCount();
-			LASTINPUTINFO lii;
+			static bool		jitter_detected = false;
+			static int		jitter_count = 0;
+			static bool		using_fallback = false;
+			static int		fallback_count = 0;
+			bool			fallback_input = false; // user input was detected by the fallback now
+			DWORD			idle_delay = TIMER_MAIN_DELAY_WHEN_IDLE; // interval to use if the user is (still) idle
+			DWORD			time_now = GetTickCount();
+			LASTINPUTINFO	lii;
+
 			lii.cbSize = sizeof(LASTINPUTINFO);
 			GetLastInputInfo(&lii);
-			
+
+			// is the fallback method (GetLastInputInfo() used)
+			const bool fallback_allowed = !globals::Prefs.user_idle_mode_ignore_system_wide_fallback_ 
+											&& !globals::last_keyboard_input_was_ignored
+											&& (lii.dwTime > globals::time_of_last_raw_input) 
+											&& (lii.dwTime - globals::time_of_last_raw_input > 1000);
+
+			// WM_INPUT detect and take action on raw input independently.
+			// The jitter detection for fallback method need short timer intervals, so
+			// speed up when there is new input which was not seen by WM_INPUT
+			if (fallback_allowed && lii.dwTime != globals::time_of_last_input_info)
+				idle_delay = TIMER_MAIN_DELAY_FALLBACK_CHECK;
+
 			// prioritise Raw Input...
-			if (time_of_last_raw_input + 1000 >= time_of_last_input_info)
+			if (globals::time_of_last_raw_input + 1000 >= globals::time_of_last_input_info)
 			{
 				using_fallback = false;
 				fallback_count = 0;
-				last_input = time_of_last_raw_input;
+				globals::last_input = globals::time_of_last_raw_input;
 			}
-			// but also use GetLastInputInfo() as a fallback, unless the user has disabled it (some background software can cause false positives here)
-			else if(!Prefs.user_idle_mode_ignore_system_wide_fallback_ && !last_input_was_ignored && (lii.dwTime > time_of_last_raw_input) && (lii.dwTime - time_of_last_raw_input > 1000 ))
+
+			// but also use GetLastInputInfo() as a fallback, unless the user has 
+			// disabled it (some background software can cause false positives here)
+			else if (fallback_allowed && globals::timer_main_delay != TIMER_MAIN_DELAY_WHEN_IDLE)
 			{
+				idle_delay = TIMER_MAIN_DELAY_FALLBACK_CHECK;
 				// discover and discard controllers that are jittery (i.e. that send constant updates)
-				if ((user_is_idle && abs((int)(lii.dwTime - time_of_last_input_info - (DWORD)TIMER_MAIN_DELAY_WHEN_IDLE)) <= 20)
-					|| (!user_is_idle && abs((int)(lii.dwTime - time_of_last_input_info - (DWORD)TIMER_MAIN_DELAY_WHEN_BUSY)) <= 20))
+				if (abs((int)(lii.dwTime - globals::time_of_last_input_info - globals::timer_main_delay)) <= 20)
 					jitter_count++;
 				else
 					jitter_count--;
@@ -662,7 +683,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					jitter_detected = false;
 				}
 
-				if (time_now - lii.dwTime <= (DWORD)(user_is_idle ? TIMER_MAIN_DELAY_WHEN_IDLE : TIMER_MAIN_DELAY_WHEN_BUSY))
+				if (time_now - lii.dwTime <= globals::timer_main_delay)
 					fallback_count++;
 				if (time_now - lii.dwTime > 5000)
 					fallback_count--;
@@ -670,44 +691,65 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				{
 					fallback_count = 0;
 					using_fallback = false;
+					idle_delay = TIMER_MAIN_DELAY_WHEN_IDLE; // quiet again
 				}
 				if (fallback_count > 10)
 				{
 					fallback_count = 10;
 					using_fallback = true;
 					if (!jitter_detected)
-						last_input = time_now;
+					{
+						globals::last_input = time_now;
+						fallback_input = true;
+						globals::last_activity_source = L"system-wide fallback (GetLastInputInfo)";
+					}
 				}
 			}
 
-			time_of_last_input_info = lii.dwTime;
+			globals::time_of_last_input_info = lii.dwTime;
 			
 
-			// updated also while the window is hidden: the configuration UI shows it
+			// update the window, also while the window is hidden
+			// The configuration UI reads it. Change this behaviour eventually
 			{
-				DWORD time = (time_now - last_input) / 1000;
-				std::wstring ago = std::to_wstring(time);
-				if (ago != tools::getWndText(GetDlgItem(hWnd, IDC_EDIT3)))
-					SendMessage(GetDlgItem(hWnd, IDC_EDIT3), WM_SETTEXT, 0, (WPARAM)ago.c_str());
-				ShowWindow(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), using_fallback ? SW_SHOW : SW_HIDE);
-				ShowWindow(GetDlgItem(hWnd, IDC_STATIC_JITTER), (using_fallback && jitter_detected) ? SW_SHOW : SW_HIDE);
-			}
-			if (user_is_idle)
-			{
-				if (time_now - last_input <= TIMER_MAIN_DELAY_WHEN_IDLE * 2) // was there user input during the interval?
+				static DWORD	shown_time = MAXDWORD; 
+				static bool		fallback_shown = false; 
+				static bool		jitter_shown = false;
+
+				// Set idle counter
+				DWORD time = (time_now - globals::last_input) / 1000;
+				if (time != shown_time)
 				{
-					manual_user_idle_mode = 0;
-					SetTimer(hWnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_BUSY, (TIMERPROC)NULL);
-					SetTimer(hWnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
-					user_is_idle = false;
-					communicateWithService(L"userbusy", false);
+					shown_time = time;
+					SendMessage(GetDlgItem(hWnd, IDC_EDIT3), WM_SETTEXT, 0, (LPARAM)std::to_wstring(time).c_str());
 				}
+
+				// Display fallback info
+				if (using_fallback != fallback_shown)
+				{
+					fallback_shown = using_fallback;
+					ShowWindow(GetDlgItem(hWnd, IDC_STATIC_FALLBACK), fallback_shown ? SW_SHOW : SW_HIDE);
+				}
+				if ((using_fallback && jitter_detected) != jitter_shown)
+				{
+					jitter_shown = !jitter_shown;
+					ShowWindow(GetDlgItem(hWnd, IDC_STATIC_JITTER), jitter_shown ? SW_SHOW : SW_HIDE);
+				}
+			}
+
+			// Set idle status and communicate with service
+			if (globals::user_is_idle)
+			{
+				if (fallback_input)
+					setUserActive();
+				else if (idle_delay != globals::timer_main_delay)
+					setMainTimer(idle_delay);
 			}
 			else
 			{
-				if (time_now - last_input <= (TIMER_MAIN_DELAY_WHEN_BUSY+10)) // was there user input during the interval?
+				if (time_now - globals::last_input <= (TIMER_MAIN_DELAY_WHEN_BUSY+10)) // was there user input during the interval?
 				{
-					SetTimer(hWnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+					SetTimer(hWnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
 				}
 			}
 			return 0;
@@ -715,13 +757,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		case TIMER_IDLE:
 		{
-			if (manual_user_idle_mode == 0)
+			if (globals::manual_user_idle_mode == 0)
 			{
-				if(Prefs.user_idle_mode_disable_while_fullscreen_
-					|| Prefs.user_idle_mode_process_control_)
+				if(globals::Prefs.user_idle_mode_disable_while_fullscreen_
+					|| globals::Prefs.user_idle_mode_process_control_)
 					workaroundFalseFullscreenWindows();
 				std::wstring log_message;
-				if (last_input != 0 && UIM::preventUIM(Prefs, log_message))
+				if (globals::last_input != 0 && UIM::preventUIM(globals::Prefs, log_message))
 				{
 					std::wstring l = L"UIM block: ";
 					l += log_message;
@@ -729,8 +771,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					return 0;
 				}
 			}
-			user_is_idle = true;
-			SetTimer(hWnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_IDLE, (TIMERPROC)NULL);
+			globals::user_is_idle = true;
+			setMainTimer(TIMER_MAIN_DELAY_FALLBACK_CHECK);
 			communicateWithService(L"useridle", false);
 			return 0;
 		}break;
@@ -743,16 +785,16 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case TIMER_REMOTE_CONNECT:
 		{
 			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_CONNECT);
-			windows_power_status_on_when_remote_connect = windows_power_status_on;
+			globals::windows_power_status_on_when_remote_connect = globals::windows_power_status_on;
 			communicateWithService(L"remote_connect", false);
 		}break;
 		case TIMER_REMOTE_DISCONNECT:
 		{		
 			KillTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT);
 			// Set Windows Power Status
-			if (Prefs.remote_streaming_host_prefer_power_off_) {
+			if (globals::Prefs.remote_streaming_host_prefer_power_off_) {
 				DWORD session_id = 0;
-				switch (Prefs.remote_streaming_host_end_mode_)
+				switch (globals::Prefs.remote_streaming_host_end_mode_)
 				{
 				case PREFS_REMOTE_END_DEFAULT:
 					communicateWithService(L"remote_disconnect", false);
@@ -767,7 +809,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 				case PREFS_REMOTE_END_RESTORE:
 //					if (ProcessIdToSessionId(GetCurrentProcessId(), &session_id) && session_id == WTSGetActiveConsoleSessionId())
 					{
-						SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)(windows_power_status_on_when_remote_connect ? -1 : 2));
+						SendMessage(hWnd, WM_SYSCOMMAND, SC_MONITORPOWER, (LPARAM)(globals::windows_power_status_on_when_remote_connect ? -1 : 2));
 						SetTimer(hWnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT2, 1000, (TIMERPROC)NULL);
 					}
 					break;
@@ -792,10 +834,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		{		
 			TCHAR buffer[MAX_PATH] = { 0 };
 			KillTimer(hWnd, TIMER_VERSIONCHECK);
-			if (Prefs.updater_mode_ == PREFS_UPDATER_OFF)
+			if (globals::Prefs.updater_mode_ == PREFS_UPDATER_OFF)
 				break;
-			time_of_last_version_check = time(0);
-			if (Prefs.updater_mode_ == PREFS_UPDATER_SILENT)
+			globals::time_of_last_version_check = time(0);
+			if (globals::Prefs.updater_mode_ == PREFS_UPDATER_SILENT)
 				tools::startScheduledTask(TASK_FOLDER, TASK_UPDATER_SILENT);
 			else
 			{
@@ -813,21 +855,18 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		case TIMER_TOPOLOGY:
 		{
 			KillTimer(hWnd, TIMER_TOPOLOGY);
-			if (!Prefs.topology_support_)
+			if (!globals::Prefs.topology_support_)
 				break;
 
 			int result = verifyTopology();
 
-			// The state is sent also when no LG TV is active (TVs that are not active are reported as inactive or
-			// missing) and when an active LG TV matches no configured device (it is reported as unmatched, which is
-			// a warning: the feature stays on, and a configured TV whose device key is stale is reported as missing)
 			if (result == TOPOLOGY_OK || result == TOPOLOGY_UNDETERMINED || result == TOPOLOGY_ERROR)
 			{
 				PostMessage(hWnd, APP_DISPLAYCHANGE, NULL, NULL);
 			}
 			else if (result == TOPOLOGY_OK_DISABLE)
 			{
-				Prefs.topology_support_ = false;
+				globals::Prefs.topology_support_ = false;
 			}
 			return 0;
 		}break;
@@ -836,7 +875,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	}break;
 	case WM_QUERYENDSESSION:
 	{
-		if (Prefs.shutdown_timing_ == PREFS_SHUTDOWN_TIMING_DELAYED)
+		if (globals::Prefs.shutdown_timing_ == PREFS_SHUTDOWN_TIMING_DELAYED)
 			ShutdownBlockReasonCreate(hWnd, L"Delaying shutdown...");
 		return false; // because it is a dialog
 	}break;
@@ -848,28 +887,28 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		{
 			KillTimer(hWnd, TIMER_MAIN);
 			KillTimer(hWnd, TIMER_IDLE);
-			user_is_idle = false;
-			windows_power_status_on = false;
-			time_of_last_raw_input = GetTickCount();
+			globals::user_is_idle = false;
+			globals::windows_power_status_on = false;
+			globals::time_of_last_raw_input = GetTickCount();
 			log(L"Suspending system.");
-			RawInput_ClearCache();
+			rawInput_ClearCache();
 			return true;
 		}break;
 		case PBT_APMRESUMEAUTOMATIC:
 		{
-			user_is_idle = false;
-			windows_power_status_on = true;
-			time_of_last_raw_input = GetTickCount();
-			if (Prefs.user_idle_mode_)
+			globals::user_is_idle = false;
+			globals::windows_power_status_on = true;
+			globals::time_of_last_raw_input = GetTickCount();
+			if (globals::Prefs.user_idle_mode_)
 			{
-				SetTimer(hWnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_BUSY, (TIMERPROC)NULL);
-				SetTimer(hWnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+				setMainTimer(TIMER_MAIN_DELAY_WHEN_BUSY);
+				SetTimer(hWnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
 			}
 			log(L"Resuming system.");
-			RawInput_ClearCache();
-			if (Prefs.updater_mode_ != PREFS_UPDATER_OFF)
-				if (time(0) - time_of_last_version_check >= (24 * 60 * 60)) // check only once per 24h
-					SetTimer(h_main_wnd, TIMER_VERSIONCHECK, TIMER_VERSIONCHECK_DELAY, (TIMERPROC)NULL);
+			rawInput_ClearCache();
+			if (globals::Prefs.updater_mode_ != PREFS_UPDATER_OFF)
+				if (time(0) - globals::time_of_last_version_check >= (24 * 60 * 60)) // check only once per 24h
+					SetTimer(globals::h_main_wnd, TIMER_VERSIONCHECK, TIMER_VERSIONCHECK_DELAY, (TIMERPROC)NULL);
 			return true;
 		}break;
 		case PBT_POWERSETTINGCHANGE:
@@ -883,24 +922,24 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 					if (PBS->Data[0] == 0)
 					{
 						log(L"System requests displays OFF.");
-						windows_power_status_on = false;
+						globals::windows_power_status_on = false;
 					}
 					else if (PBS->Data[0] == 2)
 					{
 						log(L"System requests displays OFF(DIMMED).");
-						windows_power_status_on = false;
+						globals::windows_power_status_on = false;
 					}
 					else
 					{
-						user_is_idle = false;
-						windows_power_status_on = true;
-						time_of_last_raw_input = GetTickCount();
-						if (Prefs.user_idle_mode_)
+						globals::user_is_idle = false;
+						globals::windows_power_status_on = true;
+						globals::time_of_last_raw_input = GetTickCount();
+						if (globals::Prefs.user_idle_mode_)
 						{
-							SetTimer(hWnd, TIMER_MAIN, TIMER_MAIN_DELAY_WHEN_BUSY, (TIMERPROC)NULL);
-							SetTimer(hWnd, TIMER_IDLE, Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+							setMainTimer(TIMER_MAIN_DELAY_WHEN_BUSY);
+							SetTimer(hWnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
 						}
-						RawInput_ClearCache();
+						rawInput_ClearCache();
 						log(L"System requests displays ON.");
 					}
 					return true;
@@ -913,21 +952,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	}break;
 	case APP_DISPLAYCHANGE:
 	{
-		time_of_last_topology_change = time(0);
+		globals::time_of_last_topology_change = time(0);
 		checkDisplayTopology();
 	}break;
 	case WM_DISPLAYCHANGE:
 	{
-		if (Prefs.topology_support_)
+		if (globals::Prefs.topology_support_)
 		{
 			time_t now = time(0);
-			if (now - time_of_last_topology_change > 10)
+			if (now - globals::time_of_last_topology_change > 10)
 			{
 				PostMessage(hWnd, APP_DISPLAYCHANGE, NULL, NULL);
 			}
 			else
 			{
-				time_of_last_topology_change = now;
+				globals::time_of_last_topology_change = now;
 				SetTimer(hWnd, TIMER_TOPOLOGY_COLLECTION, TIMER_TOPOLOGY_COLLECTION_DELAY, (TIMERPROC)NULL);
 			}
 		}
@@ -935,12 +974,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	}break;
 	case WM_DEVICECHANGE:
 	{
-		//clear the raw input cache whenever a controller was connected/disconnected.
-		RawInput_ClearCache();
-		if (Prefs.user_idle_mode_)
-			RawInput_RegisterDevices(hWnd);
+		//clear and rebuild the raw input cache whenever a controller was connected/disconnected.
+		rawInput_ClearCache();
+		if (globals::Prefs.user_idle_mode_)
+			rawInput_RegisterDevices(hWnd);
 
-		if (Prefs.remote_streaming_host_support_ && lParam && wParam)
+		// check for controller associated with gamestream
+		if (globals::Prefs.remote_streaming_host_support_ && lParam && wParam)
 		{
 			PDEV_BROADCAST_HDR lpdb = (PDEV_BROADCAST_HDR)lParam;
 			PDEV_BROADCAST_DEVICEINTERFACE lpdbv = (PDEV_BROADCAST_DEVICEINTERFACE)lpdb;
@@ -1002,7 +1042,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		// the log and the idle counter are text boxes inside rounded cards
 		RECT log_card = { 12, 12, width - 12, height - 86 };
 		RECT idle_card = { 12, height - 40, 132, height - 10 };
-		cards = { log_card, idle_card };
+		globals::cards = { log_card, idle_card };
 		window_theme::placeInCard(GetDlgItem(hWnd, IDC_EDIT), log_card, 8, 6);
 		window_theme::placeInCard(GetDlgItem(hWnd, IDC_EDIT3), idle_card, 8, 6);
 		SetWindowPos(GetDlgItem(hWnd, IDC_BUTTON2), nullptr, width - 102, height - 40, 90, 30, SWP_NOZORDER);
@@ -1028,7 +1068,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			return true;
 
 		//thread safe
-		while (!copydata_mutex_.try_lock())
+		while (!globals::copydata_mutex_.try_lock())
 			Sleep(COPYDATA_MUTEX_WAIT);
 
 		std::wstring received_command_line;
@@ -1039,32 +1079,32 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			if (pcds->cbData == 0)
 			{
 				SetForegroundWindow(hWnd);
-				copydata_mutex_.unlock();
+				globals::copydata_mutex_.unlock();
 				return true;
 			}
 			received_command_line = (WCHAR*)pcds->lpData;
 			if (received_command_line.size() == 0)
 			{
-				copydata_mutex_.unlock();
+				globals::copydata_mutex_.unlock();
 				return true;
 			}
 			communicateWithService(received_command_line, true);
 			Sleep(20);
 		}
-		copydata_mutex_.unlock();
+		globals::copydata_mutex_.unlock();
 		return true;
 	}break;
 	case WM_DRAWITEM:
 	{
-		return window_theme::onDrawItem(lParam, theme);
+		return window_theme::onDrawItem(lParam, globals::theme);
 	}break;
 	case WM_CTLCOLORSTATIC:
 	case WM_CTLCOLOREDIT:
 	case WM_CTLCOLORBTN:
 	{
 		if ((HWND)lParam == GetDlgItem(hWnd, IDC_EDIT3))	// the idle counter is a label inside a card
-			return window_theme::onCardCtlColor((HDC)wParam, theme);
-		return window_theme::onCtlColor((HDC)wParam, (HWND)lParam, theme);
+			return window_theme::onCardCtlColor((HDC)wParam, globals::theme);
+		return window_theme::onCtlColor((HDC)wParam, (HWND)lParam, globals::theme);
 	}break;
 	case WM_PAINT:
 	{
@@ -1084,9 +1124,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		int savedDC = SaveDC(backbuffDC);
 		SelectObject(backbuffDC, backbuffer);
 
-		FillRect(backbuffDC, &rc, (HBRUSH)h_backbrush);
-		for (auto const& card : cards)
-			window_theme::paintCard(backbuffDC, card, theme);
+		FillRect(backbuffDC, &rc, (HBRUSH)globals::h_backbrush);
+		for (auto const& card : globals::cards)
+			window_theme::paintCard(backbuffDC, card, globals::theme);
 
 		BitBlt(hdc, 0, 0, width, height, backbuffDC, 0, 0, SRCCOPY);
 		RestoreDC(backbuffDC, savedDC);
@@ -1108,7 +1148,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	}break;
 	case WM_ENDSESSION: //PC is shutting down so let's do some cleaning up
 	{
-		if (Prefs.shutdown_timing_ == PREFS_SHUTDOWN_TIMING_DELAYED)
+		if (globals::Prefs.shutdown_timing_ == PREFS_SHUTDOWN_TIMING_DELAYED)
 		{
 			Sleep(7000);
 			ShutdownBlockReasonDestroy(hWnd);
@@ -1116,7 +1156,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 	}break;
 	case WM_DESTROY:
 	{
-		PostMessage(HWND_BROADCAST, custom_updater_close_message, NULL, (LPARAM)1);
+		PostMessage(HWND_BROADCAST, globals::custom_updater_close_message, NULL, (LPARAM)1);
 		PostQuitMessage(0);
 	}break;
 	default:
@@ -1128,7 +1168,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 //   If the application is already running, tell other process to exit
 void closeExistingProcess(void)
 {
-	PostMessage(HWND_BROADCAST, custom_daemon_close_message, NULL, NULL);
+	PostMessage(HWND_BROADCAST, globals::custom_daemon_close_message, NULL, NULL);
 	return;
 }
 //   communicate with service via IPC
@@ -1140,9 +1180,9 @@ void communicateWithService(std::wstring sData, bool is_command_line)
 	if(!is_command_line)
 	{
 		message = L"-daemon ";
-		if (session_id.size() > 0)
+		if (globals::session_id.size() > 0)
 		{
-			message += tools::widen(session_id);
+			message += tools::widen(globals::session_id);
 			message += L" ";
 		}
 		else
@@ -1154,7 +1194,7 @@ void communicateWithService(std::wstring sData, bool is_command_line)
 	message += sData;
 
 	int max_wait = 1000;
-	while (!p_pipe_client->send(message) && max_wait > 0)
+	while (!globals::p_pipe_client->send(message) && max_wait > 0)
 	{
 		Sleep(25);
 		max_wait -= 25;
@@ -1172,8 +1212,6 @@ void log(std::wstring input)
 	struct tm timeinfo;
 	char buffer[80];
 
-	// The log is kept also while the window is hidden: the configuration UI shows it
-
 	std::time(&rawtime);
 	localtime_s(&timeinfo, &rawtime);
 
@@ -1184,21 +1222,21 @@ void log(std::wstring input)
 	logmess += input;
 	logmess += L"\r\n";
 
-	int text_len = (int)SendMessage(GetDlgItem(h_main_wnd, IDC_EDIT), WM_GETTEXTLENGTH, 0, 0);
+	int text_len = (int)SendMessage(GetDlgItem(globals::h_main_wnd, IDC_EDIT), WM_GETTEXTLENGTH, 0, 0);
 	if (text_len > 20000)
 	{
-		std::wstring buf = tools::getWndText(GetDlgItem(h_main_wnd, IDC_EDIT));
+		std::wstring buf = tools::getWndText(GetDlgItem(globals::h_main_wnd, IDC_EDIT));
 		buf = buf.substr(10000);
 		size_t find = buf.find_first_of('\n');
 		if (find != std::wstring::npos)
 			buf = buf.substr(find + 1);
-		SetWindowText(GetDlgItem(h_main_wnd, IDC_EDIT), buf.c_str());
-		text_len = (int)SendMessage(GetDlgItem(h_main_wnd, IDC_EDIT), WM_GETTEXTLENGTH, 0, 0);
+		SetWindowText(GetDlgItem(globals::h_main_wnd, IDC_EDIT), buf.c_str());
+		text_len = (int)SendMessage(GetDlgItem(globals::h_main_wnd, IDC_EDIT), WM_GETTEXTLENGTH, 0, 0);
 	}
-	SendMessage(GetDlgItem(h_main_wnd, IDC_EDIT), EM_SETSEL, (WPARAM)text_len, (LPARAM)text_len);
-	SendMessage(GetDlgItem(h_main_wnd, IDC_EDIT), EM_REPLACESEL, FALSE, (LPARAM)logmess.c_str());
-	InvalidateRect(GetDlgItem(h_main_wnd, IDC_EDIT), NULL, true);
-	UpdateWindow(GetDlgItem(h_main_wnd, IDC_EDIT));
+	SendMessage(GetDlgItem(globals::h_main_wnd, IDC_EDIT), EM_SETSEL, (WPARAM)text_len, (LPARAM)text_len);
+	SendMessage(GetDlgItem(globals::h_main_wnd, IDC_EDIT), EM_REPLACESEL, FALSE, (LPARAM)logmess.c_str());
+	InvalidateRect(GetDlgItem(globals::h_main_wnd, IDC_EDIT), NULL, true);
+	UpdateWindow(GetDlgItem(globals::h_main_wnd, IDC_EDIT));
 	return;
 }
 
@@ -1285,25 +1323,25 @@ bool checkDisplayTopology(void)
 {
 	std::wstring top;
 	top = L"topology state ";
-	if (Prefs.devices_.size() == 0)
+	if (globals::Prefs.devices_.size() == 0)
 		return false;
 	std::vector<DisplayInfo> displays = queryDisplays();
-	std::vector<bool> device_active(Prefs.devices_.size(), false);
+	std::vector<bool> device_active(globals::Prefs.devices_.size(), false);
 
 	if (displays.size() > 0)
 	{
 		for (auto& disp : displays)
 		{
 			bool match = false;
-			for (size_t i = 0; i < Prefs.devices_.size(); i++)
+			for (size_t i = 0; i < globals::Prefs.devices_.size(); i++)
 			{
 				std::string ActiveDisplay = tools::tolower(tools::narrow(disp.target.monitorDevicePath));
-				std::string DeviceString = tools::tolower(Prefs.devices_[i].uniqueDeviceKey);
+				std::string DeviceString = tools::tolower(globals::Prefs.devices_[i].uniqueDeviceKey);
 				if(DeviceString != "")
 				{
 					if (ActiveDisplay == DeviceString)
 					{
-						top += tools::widen(Prefs.devices_[i].id);
+						top += tools::widen(globals::Prefs.devices_[i].id);
 						top += L" ";
 						device_active[i] = true;
 						match = true;
@@ -1322,20 +1360,18 @@ bool checkDisplayTopology(void)
 		}
 	}
 
-	// A configured TV that is not active is inactive (OFF) when Windows has its target available, and missing
-	// (no action) when it is not, e.g. when the TV dropped HDMI. A TV without a device key is OFF, as before.
 	std::vector<std::string> available;
 	if (queryAvailableTargets(available))
 	{
 		std::wstring missing;
-		for (size_t i = 0; i < Prefs.devices_.size(); i++)
+		for (size_t i = 0; i < globals::Prefs.devices_.size(); i++)
 		{
-			std::string DeviceString = tools::tolower(Prefs.devices_[i].uniqueDeviceKey);
+			std::string DeviceString = tools::tolower(globals::Prefs.devices_[i].uniqueDeviceKey);
 			if (device_active[i] || DeviceString == "")
 				continue;
 			if (std::find(available.begin(), available.end(), DeviceString) == available.end())
 			{
-				missing += tools::widen(Prefs.devices_[i].id);
+				missing += tools::widen(globals::Prefs.devices_[i].id);
 				missing += L" ";
 			}
 		}
@@ -1391,9 +1427,9 @@ int verifyTopology(void)
 {
 	bool match = false;
 
-	if (!Prefs.topology_support_)
+	if (!globals::Prefs.topology_support_)
 		return TOPOLOGY_OK_DISABLE;
-	if (Prefs.devices_.size() == 0)
+	if (globals::Prefs.devices_.size() == 0)
 		return TOPOLOGY_OK_DISABLE;
 
 	std::vector<DisplayInfo> displays = queryDisplays();
@@ -1404,7 +1440,7 @@ int verifyTopology(void)
 	{
 		match = false;
 
-		for (auto& dev : Prefs.devices_)
+		for (auto& dev : globals::Prefs.devices_)
 		{
 			std::string ActiveDisplay = tools::narrow(disp.target.monitorDevicePath);
 			std::string DeviceString = dev.uniqueDeviceKey;
@@ -1437,13 +1473,13 @@ DWORD checkRemoteStreamingProcesses(void)
 	do
 	{
 		// look for currently running known streaming processes
-		if (Prefs.remote_streaming_host_support_ && !bStreamingProcessFound)
+		if (globals::Prefs.remote_streaming_host_support_ && !bStreamingProcessFound)
 			for (auto& w : Remote.stream_proc_list)
 				if (!_tcsicmp(entry.szExeFile, w.c_str()))
 					bStreamingProcessFound = true;
 
 		// look for currently running sushine service process
-		if (Prefs.remote_streaming_host_support_ && !bSunshineSvcProcessFound)
+		if (globals::Prefs.remote_streaming_host_support_ && !bSunshineSvcProcessFound)
 			if (!_tcsicmp(entry.szExeFile, SUNSHINE_FILE_SVC))
 				bSunshineSvcProcessFound = true;
 	} while (!(bStreamingProcessFound && bSunshineSvcProcessFound) && Process32Next(snapshot, &entry));
@@ -1535,7 +1571,7 @@ static BOOL	CALLBACK	enumWindowsProc(HWND hWnd, LPARAM lParam)
 				if (SetProp(hWnd, nonRude, INVALID_HANDLE_VALUE))
 				{
 					DWORD recipients = BSM_APPLICATIONS;
-					if (BroadcastSystemMessage(BSF_POSTMESSAGE | BSF_IGNORECURRENTTASK, &recipients, custom_shellhook_message, HSHELL_UNDOCUMENTED_FULLSCREEN_EXIT, (LPARAM)hWnd) < 0)
+					if (BroadcastSystemMessage(BSF_POSTMESSAGE | BSF_IGNORECURRENTTASK, &recipients, globals::custom_shellhook_message, HSHELL_UNDOCUMENTED_FULLSCREEN_EXIT, (LPARAM)hWnd) < 0)
 					{
 						log(L"BroadcastSystemMessage() failed");
 					}
@@ -1553,7 +1589,7 @@ static BOOL	CALLBACK	enumWindowsProc(HWND hWnd, LPARAM lParam)
 }
 void remoteStreamingEvent(DWORD dwType)
 {
-	if (Prefs.remote_streaming_host_support_)
+	if (globals::Prefs.remote_streaming_host_support_)
 	{
 		bool bCurrentlyConnected = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo || Remote.bRemoteCurrentStatusVibepollo;
 
@@ -1656,9 +1692,9 @@ void remoteStreamingEvent(DWORD dwType)
 		bool bConnect = Remote.bRemoteCurrentStatusSteam || Remote.bRemoteCurrentStatusNvidia || Remote.bRemoteCurrentStatusRDP || Remote.bRemoteCurrentStatusSunshine || Remote.bRemoteCurrentStatusApollo || Remote.bRemoteCurrentStatusVibepollo;
 
 		if (bCurrentlyConnected && !bConnect)
-			SetTimer(h_main_wnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT, Remote.bRemoteCurrentStatusRDP ? (TIMER_REMOTE_DELAY * 4) : TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
+			SetTimer(globals::h_main_wnd, (UINT_PTR)TIMER_REMOTE_DISCONNECT, Remote.bRemoteCurrentStatusRDP ? (TIMER_REMOTE_DELAY * 4) : TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
 		else if (!bCurrentlyConnected && bConnect)
-			SetTimer(h_main_wnd, (UINT_PTR)TIMER_REMOTE_CONNECT, TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
+			SetTimer(globals::h_main_wnd, (UINT_PTR)TIMER_REMOTE_CONNECT, TIMER_REMOTE_DELAY, (TIMERPROC)NULL);
 	}
 	return;
 }
@@ -1848,17 +1884,6 @@ std::vector<std::string> sunshine_GetLogFiles()
 				log_files[j] = "";
 
 	return log_files;
-	/*
-	std::vector<std::string> filtered_log_files;
-
-	for (auto& log_file : log_files)
-	{
-		if (!log_file.empty())
-			filtered_log_files.push_back(log_file);
-	}
-
-	return filtered_log_files;
-	*/
 }
 
 std::string sunshine_GetConfVal(std::string buf, std::string conf_item)
@@ -1880,7 +1905,7 @@ void ipcCallback(std::wstring message, LPVOID pt)
 	return;
 }
 
-bool IsWindowElevated(HWND hWnd) {
+bool isWindowElevated(HWND hWnd) {
 	DWORD processId = 0;
 	HANDLE hProcess = nullptr;
 	HANDLE hToken = nullptr;
@@ -1919,7 +1944,181 @@ bool IsWindowElevated(HWND hWnd) {
 	return isElevated;
 }
 
-static void RawInput_AddRegistration(std::vector<RAWINPUTDEVICE>& devices, std::unordered_set<DWORD>& registered, USHORT usagePage, USHORT usage, DWORD flags, HWND hwnd)
+void setMainTimer(DWORD delay)
+{
+	globals::timer_main_delay = delay;
+	SetTimer(globals::h_main_wnd, TIMER_MAIN, delay, (TIMERPROC)NULL);
+}
+
+// The user is no longer idle
+void setUserActive()
+{
+	globals::manual_user_idle_mode = 0;
+	setMainTimer(TIMER_MAIN_DELAY_WHEN_BUSY);
+	SetTimer(globals::h_main_wnd, TIMER_IDLE, globals::Prefs.user_idle_mode_delay_ * 60 * 1000, (TIMERPROC)NULL);
+	globals::user_is_idle = false;
+	log(L"User is active. Source: " + (globals::last_activity_source.empty() ? L"unknown" : globals::last_activity_source));
+	communicateWithService(L"userbusy", false);
+}
+
+void recordActivity(DWORD tick, const std::wstring& source)
+{
+	globals::last_keyboard_input_was_ignored = false;
+	globals::time_of_last_raw_input = tick;
+	globals::last_activity_source = source;
+	if (globals::user_is_idle)
+	{
+		globals::last_input = tick;
+		setUserActive();
+	}
+}
+
+std::wstring rawInput_FormatUsage(USHORT usagePage, USHORT usage)
+{
+	wchar_t text[40];
+	swprintf_s(text, L"usage page 0x%04X, usage 0x%04X", usagePage, usage);
+	return text;
+}
+
+// The change is given in percent of the 16 bit range, i.e. the same scale as the sensitivity of the detection
+std::wstring rawInput_FormatAxisRelativeChange(const std::wstring& axis, int change)
+{
+	wchar_t text[40];
+	swprintf_s(text, L" changed by %.1f%%", change * 100.0 / 65535);
+	return axis + text;
+}
+
+std::wstring rawInput_GetDevicePath(HANDLE rawInputDevice)
+{
+	UINT size = 0;
+	if (GetRawInputDeviceInfo(rawInputDevice, RIDI_DEVICENAME, nullptr, &size) != 0 || size == 0)
+		return L"";
+	std::vector<WCHAR> path(size + 1);
+	if (GetRawInputDeviceInfo(rawInputDevice, RIDI_DEVICENAME, path.data(), &size) == (UINT)-1)
+		return L"";
+	return path.data();
+}
+
+bool RawInput_GetHidInfo(HANDLE rawInputDevice, RID_DEVICE_INFO_HID& hid)
+{
+	RID_DEVICE_INFO deviceInfo = { 0 };
+	UINT deviceInfoSize = sizeof(deviceInfo);
+	deviceInfo.cbSize = sizeof(deviceInfo);
+	if (GetRawInputDeviceInfo(rawInputDevice, RIDI_DEVICEINFO, &deviceInfo, &deviceInfoSize) == (UINT)-1
+		|| deviceInfo.dwType != RIM_TYPEHID)
+		return false;
+	hid = deviceInfo.hid;
+	return true;
+}
+
+// The name of a device node, or "" if it has none
+std::wstring rawInput_GetNodeName(DEVINST node)
+{
+	for (const DEVPROPKEY* key : { &DEVPKEY_Device_FriendlyName, &DEVPKEY_Device_BusReportedDeviceDesc })
+	{
+		wchar_t text[256] = { 0 };
+		ULONG size = sizeof(text) - sizeof(wchar_t);
+		DEVPROPTYPE type = 0;
+		if (CM_Get_DevNode_PropertyW(node, key, &type, reinterpret_cast<PBYTE>(text), &size, 0) != CR_SUCCESS || type != DEVPROP_TYPE_STRING)
+			continue;
+		std::wstring name = text;
+		name.erase(name.find_last_not_of(L' ') + 1);
+		if (!name.empty())
+			return name;
+	}
+	return L"";
+}
+
+// Look up the product name which Windows has stored for the device, without opening the device.
+// The HID device itself only has a generic name, the product name is on the USB or Bluetooth device above it.
+std::wstring rawInput_LookUpProductName(const std::wstring& devicePath, DWORD vendorId)
+{
+	wchar_t id[MAX_DEVICE_ID_LEN] = { 0 };
+	ULONG size = sizeof(id) - sizeof(wchar_t);
+	DEVPROPTYPE type = 0;
+	DEVINST node = 0;
+	if (CM_Get_Device_Interface_PropertyW(devicePath.c_str(), &DEVPKEY_Device_InstanceId, &type, reinterpret_cast<PBYTE>(id), &size, 0) != CR_SUCCESS
+		|| CM_Locate_DevNodeW(&node, id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS)
+		return L"";
+
+	wchar_t vid[20];
+	swprintf_s(vid, L"VID_%04lX", vendorId);
+	std::wstring name;
+	DEVINST parent = 0;
+	for (int level = 0; level < 6 && CM_Get_Parent(&parent, node, 0) == CR_SUCCESS; ++level)
+	{
+		node = parent;
+		if (CM_Get_Device_IDW(node, id, MAX_DEVICE_ID_LEN, 0) != CR_SUCCESS)
+			break;
+		std::wstring node_id = id;
+		transform(node_id.begin(), node_id.end(), node_id.begin(), ::towupper);
+
+		if (node_id.rfind(L"BTHLE\\DEV_", 0) == 0)
+			return rawInput_GetNodeName(node);
+		if (node_id.rfind(L"BTHENUM\\{", 0) == 0)
+		{
+			// The parent of a Bluetooth classic service is the radio, so find the device by the address: ...&<address>_C00000000
+			const std::wstring filter = L"BTHENUM\\DEV_" + node_id.substr(node_id.find_last_of(L'&') + 1, 12);
+			wchar_t list[1024] = { 0 };
+			DEVINST device = 0;
+			if (CM_Get_Device_ID_ListW(filter.c_str(), list, _countof(list), CM_GETIDLIST_FILTER_ENUMERATOR) == CR_SUCCESS
+				&& list[0] != 0 && CM_Locate_DevNodeW(&device, list, CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS)
+				return rawInput_GetNodeName(device);
+			return L"";
+		}
+		if (node_id.rfind(L"USB\\", 0) == 0)
+		{
+			if (node_id.find(vid) == std::wstring::npos)
+				break; // reached the hub
+			const std::wstring node_name = rawInput_GetNodeName(node);
+			if (!node_name.empty())
+				name = node_name;
+			if (node_id.find(L"&MI_") == std::wstring::npos && node_id.find(L"&IG_") == std::wstring::npos)
+				break; // this is the device, not one of its interfaces
+		}
+	}
+	return name;
+}
+
+// Getdescription of a device, e.g. Valve "Steam Controller Puck" (VID_28DE PID_1304). The names are left out when not known.
+std::wstring rawInput_GetDeviceDescription(const std::wstring& devicePath, DWORD vendorId, DWORD productId)
+{
+	static const std::unordered_map<DWORD, std::wstring> vendors = {
+		{ HID_VENDOR_ID_VALVE, L"Valve" }, { 0x045E, L"Microsoft" }, { 0x046D, L"Logitech" }, { 0x054C, L"Sony" },
+		{ 0x057E, L"Nintendo" }, { 0x0F0D, L"Hori" }, { 0x1532, L"Razer" }, { 0x2DC8, L"8BitDo" } };
+	static std::unordered_map<std::wstring, std::wstring> products; // Key = device path. Only names that were found
+
+	auto product = products.find(devicePath);
+	if (product == products.end())
+	{
+		const std::wstring name = rawInput_LookUpProductName(devicePath, vendorId);
+		if (!name.empty())
+			product = products.emplace(devicePath, name).first;
+	}
+	wchar_t ids[40];
+	swprintf_s(ids, L"VID_%04lX PID_%04lX", vendorId, productId);
+
+	std::wstring text;
+	auto vendor = vendors.find(vendorId);
+	if (vendor != vendors.end())
+		text += vendor->second + L" ";
+	if (product != products.end())
+		text += L"\"" + product->second + L"\" ";
+	return text.empty() ? ids : text + L"(" + ids + L")";
+}
+
+// The vendor-defined collections which may carry the state of a Steam Controller 2. 
+bool rawInput_IsSupportedValveCollection(const RID_DEVICE_INFO_HID& hid)
+{
+	if (hid.dwVendorId != HID_VENDOR_ID_VALVE || hid.usUsagePage < HID_USAGE_PAGE_VENDOR_FIRST)
+		return false;
+	if (hid.usUsagePage == HID_USAGE_PAGE_VENDOR_FIRST && hid.usUsage == HID_VALVE_USAGE_PUCK_CONTACTS)
+		return false;
+	return hid.dwProductId == HID_PRODUCT_ID_TRITON || hid.dwProductId == HID_PRODUCT_ID_TRITON_BLE
+		|| hid.dwProductId == HID_PRODUCT_ID_PUCK || hid.dwProductId == HID_PRODUCT_ID_NEREID;
+}
+
+void rawInput_AddRegistration(std::vector<RAWINPUTDEVICE>& devices, std::unordered_set<DWORD>& registered, USHORT usagePage, USHORT usage, DWORD flags, HWND hwnd)
 {
 	DWORD key = ((DWORD)usagePage << 16) | usage;
 	if (registered.find(key) != registered.end())
@@ -1934,21 +2133,22 @@ static void RawInput_AddRegistration(std::vector<RAWINPUTDEVICE>& devices, std::
 	registered.insert(key);
 }
 
-bool RawInput_RegisterDevices(HWND hwnd)
+bool rawInput_RegisterDevices(HWND hwnd)
 {
 	std::vector<RAWINPUTDEVICE> devices;
 	std::unordered_set<DWORD> registered;
 
-	RawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MOUSE,
-		daemon_is_visible ? RIDEV_INPUTSINK : RIDEV_INPUTSINK | RIDEV_NOLEGACY, hwnd);
-	RawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_JOYSTICK,
-		RIDEV_INPUTSINK, hwnd);
-	RawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_GAMEPAD,
-		RIDEV_INPUTSINK, hwnd);
-	RawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_KEYBOARD,
-		daemon_is_visible ? RIDEV_INPUTSINK : RIDEV_INPUTSINK | RIDEV_NOLEGACY, hwnd);
-	RawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MULTI_AXIS_CONTROLLER,
-		RIDEV_INPUTSINK, hwnd);
+	rawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MOUSE,
+		globals::daemon_is_visible ? RIDEV_INPUTSINK : RIDEV_INPUTSINK | RIDEV_NOLEGACY, hwnd);
+	// RIDEV_DEVNOTIFY: the controller cache needs to know when a device handle is no longer valid
+	rawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_JOYSTICK,
+		RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwnd);
+	rawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_GAMEPAD,
+		RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwnd);
+	rawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_KEYBOARD,
+		globals::daemon_is_visible ? RIDEV_INPUTSINK : RIDEV_INPUTSINK | RIDEV_NOLEGACY, hwnd);
+	rawInput_AddRegistration(devices, registered, HID_USAGE_PAGE_GENERIC, HID_USAGE_GENERIC_MULTI_AXIS_CONTROLLER,
+		RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwnd);
 
 	UINT deviceCount = 0;
 	if (GetRawInputDeviceList(nullptr, &deviceCount, sizeof(RAWINPUTDEVICELIST)) == 0 && deviceCount > 0)
@@ -1961,16 +2161,20 @@ bool RawInput_RegisterDevices(HWND hwnd)
 				if (rawDevices[i].dwType != RIM_TYPEHID)
 					continue;
 
-				RID_DEVICE_INFO deviceInfo = { 0 };
-				UINT deviceInfoSize = sizeof(deviceInfo);
-				deviceInfo.cbSize = sizeof(deviceInfo);
-				if (GetRawInputDeviceInfo(rawDevices[i].hDevice, RIDI_DEVICEINFO, &deviceInfo, &deviceInfoSize) == (UINT)-1)
-					continue;
-				if (deviceInfo.dwType != RIM_TYPEHID || deviceInfo.hid.dwVendorId != HID_VENDOR_ID_VALVE)
+				RID_DEVICE_INFO_HID hid = { 0 };
+				if (!RawInput_GetHidInfo(rawDevices[i].hDevice, hid) || hid.dwVendorId != HID_VENDOR_ID_VALVE)
 					continue;
 
 				// Steam Controller 2 exposes active controls through vendor-defined HID collections.
-				RawInput_AddRegistration(devices, registered, deviceInfo.hid.usUsagePage, deviceInfo.hid.usUsage, RIDEV_INPUTSINK, hwnd);
+				if (rawInput_IsSupportedValveCollection(hid))
+					rawInput_AddRegistration(devices, registered, hid.usUsagePage, hid.usUsage, RIDEV_INPUTSINK | RIDEV_DEVNOTIFY, hwnd);
+				else if (registered.find(((DWORD)hid.usUsagePage << 16) | hid.usUsage) == registered.end())
+				{
+					const std::wstring devicePath = rawInput_GetDevicePath(rawDevices[i].hDevice);
+					if (globals::g_logged_devices.insert(L"skipped:" + devicePath).second)
+						log(L"Not registering for input from " + rawInput_GetDeviceDescription(devicePath, hid.dwVendorId, hid.dwProductId)
+							+ L", " + rawInput_FormatUsage(hid.usUsagePage, hid.usUsage) + L" (not a supported controller collection)");
+				}
 			}
 		}
 	}
@@ -1983,7 +2187,7 @@ bool RawInput_RegisterDevices(HWND hwnd)
 	return true;
 }
 
-static int RawInput_ReadInt16(const BYTE* data)
+int rawInput_ReadInt16(const BYTE* data)
 {
 	short value;
 	memcpy(&value, data, sizeof(value));
@@ -1995,30 +2199,54 @@ static int RawInput_ReadInt16(const BYTE* data)
 // steam/controller_structs.h: seq_num (1 byte), buttons (4 bytes), then triggers,
 // sticks and trackpads as consecutive 16-bit values. The sequence number, trackpad
 // timestamp and IMU fields change on every packet regardless of user interaction
-// and must not count as activity.
-static bool RawInput_TritonStateChanged(const BYTE* previous, const BYTE* current, bool padsShifted)
+// and must not count as activity. What changed is returned in trigger, for the log.
+bool rawInput_TritonStateChanged(const BYTE* previous, const BYTE* current, bool padsShifted, std::wstring& trigger)
 {
 	if (memcmp(previous + 2, current + 2, 4) != 0) // buttons bitmask, includes capacitive touch
+	{
+		DWORD before, after;
+		memcpy(&before, previous + 2, sizeof(before));
+		memcpy(&after, current + 2, sizeof(after));
+		wchar_t text[60];
+		swprintf_s(text, L"button or touch sensor changed (mask 0x%08lX)", before ^ after);
+		trigger = text;
 		return true;
+	}
 	const int sensitivity = (int)(0.045 * 65535); // same sensitivity as the generic axis detection
 	static const DWORD axisOffsets[] = { 6, 8, 10, 12, 14, 16 }; // triggers L/R, sticks LX/LY/RX/RY
+	static const wchar_t* axisNames[] = { L"left trigger", L"right trigger", L"left stick X", L"left stick Y", L"right stick X", L"right stick Y" };
 	for (DWORD offset : axisOffsets)
 	{
-		if (abs(RawInput_ReadInt16(previous + offset) - RawInput_ReadInt16(current + offset)) >= sensitivity)
+		const int change = abs(rawInput_ReadInt16(previous + offset) - rawInput_ReadInt16(current + offset));
+		if (change >= sensitivity)
+		{
+			trigger = rawInput_FormatAxisRelativeChange(axisNames[(offset - 6) / 2], change);
 			return true;
+		}
 	}
 	// Trackpads: X, Y, pressure for left then right. The 0x47 report inserts a 16-bit
 	// trackpad timestamp before this block.
 	const DWORD padBase = padsShifted ? 20 : 18;
+	static const wchar_t* padNames[] = { L"left trackpad X", L"left trackpad Y", L"left trackpad pressure",
+		L"right trackpad X", L"right trackpad Y", L"right trackpad pressure" };
 	for (DWORD offset = padBase; offset < padBase + 12; offset += 2)
 	{
-		if (abs(RawInput_ReadInt16(previous + offset) - RawInput_ReadInt16(current + offset)) >= sensitivity)
+		const int change = abs(rawInput_ReadInt16(previous + offset) - rawInput_ReadInt16(current + offset));
+		if (change >= sensitivity)
+		{
+			trigger = rawInput_FormatAxisRelativeChange(padNames[(offset - padBase) / 2], change);
 			return true;
+		}
 	}
 	return false;
 }
 
-static bool RawInput_ValveVendorReportIsActivity(ControllerInfo& cache, const RAWHID& hid)
+bool rawInput_IsTritonStatusReport(BYTE reportId)
+{
+	return reportId == 0x43 || reportId == 0x44 || reportId == 0x46 || reportId == 0x79 || reportId == 0x7B;
+}
+
+bool rawInput_ValveVendorReportIsUserActivity(ControllerInfo& cache, const RAWHID& hid, std::wstring& trigger)
 {
 	bool activity = false;
 	if (hid.dwSizeHid == 0 || hid.dwCount == 0)
@@ -2029,76 +2257,157 @@ static bool RawInput_ValveVendorReportIsActivity(ControllerInfo& cache, const RA
 		const BYTE reportId = report[0];
 		if (reportId != HID_VALVE_TRITON_STATE && reportId != HID_VALVE_TRITON_STATE_BLE
 			&& reportId != HID_VALVE_TRITON_STATE_TIMESTAMP)
+		{
+			if (!cache.unknown_reports_logged && !rawInput_IsTritonStatusReport(reportId))
+				cache.unknown_report_ids.insert(reportId);
 			continue; // battery level, wireless status etc - not user input
+		}
 		const bool padsShifted = (reportId == HID_VALVE_TRITON_STATE_TIMESTAMP);
 		const DWORD relevantSize = 1 + (padsShifted ? 31 : 29); // report id + payload up to and including the trackpads
 		if (hid.dwSizeHid < relevantSize)
+		{
+			if (!cache.unknown_reports_logged)
+				cache.unknown_report_ids.insert(reportId);
 			continue;
-		std::vector<BYTE> snapshot(report, report + relevantSize);
-		if (cache.last_hid_report.size() == relevantSize && cache.last_hid_report[0] == reportId
-			&& RawInput_TritonStateChanged(cache.last_hid_report.data(), snapshot.data(), padsShifted))
+		}
+		cache.state_report_seen = true;
+		if (cache.last_report_size == relevantSize && cache.last_report_id == reportId
+			&& rawInput_TritonStateChanged(cache.last_report.data(), report, padsShifted, trigger))
 			activity = true;
-		cache.last_hid_report = std::move(snapshot);
+		memcpy(cache.last_report.data(), report, relevantSize);
+		cache.last_report_size = relevantSize;
+		cache.last_report_id = reportId;
 	}
 	return activity;
 }
 
-bool RawInput_AddToCache(const std::wstring& devicePath, HANDLE rawInputDevice) {
+// Log, only once per device, a Valve collection controller that sends reports which cannot be interpreted, i.e. needs new code
+void rawInput_LogUnknownValveReports(ControllerInfo& cache, DWORD reportSize, DWORD tick_now)
+{
+	if (cache.state_report_seen || cache.unknown_reports_logged || cache.unknown_report_ids.empty())
+		return;
+	if (cache.unknown_reports_since == 0)
+		cache.unknown_reports_since = tick_now;
+	// allow some time for a known state report to arrive
+	if (tick_now - cache.unknown_reports_since < UNKNOWN_REPORTS_LOG_DELAY)
+		return;
+	cache.unknown_reports_logged = true;
+	if (!globals::g_logged_devices.insert(L"reports:" + cache.device_path).second)
+		return;
+	std::wstring ids;
+	size_t count = 0;
+	for (BYTE id : cache.unknown_report_ids)
+	{
+		if (count++ == 16) // more than this means that the first byte is not a report ID
+		{
+			ids += L", ...";
+			break;
+		}
+		wchar_t text[10];
+		swprintf_s(text, L"0x%02X", id);
+		ids += (ids.empty() ? L"" : L", ") + std::wstring(text);
+	}
+	log(L"Controller " + cache.name + L" only sends unknown reports, so its input is not detected. Report IDs: " + ids
+		+ L", report size: " + std::to_wstring(reportSize) + L" bytes");
+}
+
+// A controller was used. Logs at intervals that it keeps the user active, and what triggered it.
+void rawInput_SetControllerActivity(const ControllerInfo& cache, DWORD tick_now, const std::wstring& trigger)
+{
+	const bool was_idle = globals::user_is_idle;
+	recordActivity(tick_now, L"controller " + cache.name + L", " + trigger);
+	if (was_idle)
+		return; // the wake has been logged
+
+	const DWORD key = (cache.vendor_id << 16) | (cache.product_id & 0xFFFF);
+	auto it = globals::g_controller_active_logged.find(key);
+	if (it != globals::g_controller_active_logged.end() && tick_now - it->second < CONTROLLER_ACTIVE_LOG_INTERVAL)
+		return;
+	globals::g_controller_active_logged[key] = tick_now;
+	log(L"Controller " + cache.name + L" is keeping the user active: " + trigger);
+}
+
+bool rawInput_AddToCache(const std::wstring& devicePath, HANDLE rawInputDevice) {
 	ControllerInfo info;
-	RID_DEVICE_INFO deviceInfo = { 0 };
-	UINT deviceInfoSize = sizeof(deviceInfo);
-	deviceInfo.cbSize = sizeof(deviceInfo);
-	if (GetRawInputDeviceInfo(rawInputDevice, RIDI_DEVICEINFO, &deviceInfo, &deviceInfoSize) != (UINT)-1
-		&& deviceInfo.dwType == RIM_TYPEHID)
+	info.device_path = devicePath;
+	std::wstring description;
+	RID_DEVICE_INFO_HID hid = { 0 };
+	if (RawInput_GetHidInfo(rawInputDevice, hid))
 	{
-		info.vendor_id = deviceInfo.hid.dwVendorId;
-		info.usage_page = deviceInfo.hid.usUsagePage;
-		info.usage = deviceInfo.hid.usUsage;
+		info.vendor_id = hid.dwVendorId;
+		info.product_id = hid.dwProductId;
+		info.usage_page = hid.usUsagePage;
+		info.usage = hid.usUsage;
+		info.name = rawInput_GetDeviceDescription(devicePath, info.vendor_id, info.product_id);
+		description = info.name + L", " + rawInput_FormatUsage(info.usage_page, info.usage);
 	}
-
-	HANDLE hDevice = CreateFile(devicePath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-	if (hDevice == INVALID_HANDLE_VALUE)
+	else
 	{
-		g_device_cache[devicePath] = info;
+		const DWORD error = GetLastError();
+		info.name = L"(unidentified)";
+		description = L"unidentified device (GetRawInputDeviceInfo failed, error " + std::to_wstring(error) + L")";
+	}
+	// Raw Input is registered per usage page/usage, so the registration of Valve's vendor-defined collections also
+	// delivers opaque data from unrelated devices (RGB keyboards, headsets etc), which must not count as activity
+	if (info.usage_page >= HID_USAGE_PAGE_VENDOR_FIRST && info.vendor_id != HID_VENDOR_ID_VALVE)
+	{
+		info.ignored = true;
+		globals::g_device_cache[rawInputDevice] = std::move(info);
+		if (globals::g_logged_devices.insert(devicePath).second)
+			log(L"Ignoring input from vendor-defined device " + description);
 		return true;
+	}
+	description += info.isValveVendorCollection() ? L", Valve vendor path" : L", generic path";
+
+	HIDP_CAPS caps = { 0 };
+	SetLastError(ERROR_SUCCESS);
+	UINT size = 0;
+	UINT result = GetRawInputDeviceInfo(rawInputDevice, RIDI_PREPARSEDDATA, nullptr, &size);
+	if (result != (UINT)-1 && size > 0)
+	{
+		info.preparsed_data.resize(size);
+		result = GetRawInputDeviceInfo(rawInputDevice, RIDI_PREPARSEDDATA, info.preparsed_data.data(), &size);
+	}
+	if (result == (UINT)-1 || size == 0)
+	{
+		const DWORD error = GetLastError();
+		description += L", no caps (GetRawInputDeviceInfo failed, error " + std::to_wstring(error) + L")";
+		info.preparsed_data.clear();
+	}
+	else if (HidP_GetCaps(info.ppd(), &caps) != HIDP_STATUS_SUCCESS)
+	{
+		description += L", no caps (HidP_GetCaps failed)";
+		info.preparsed_data.clear();
+	}
+	else
+	{
+		description += L", " + std::to_wstring(caps.NumberInputButtonCaps) + L" button caps, "
+			+ std::to_wstring(caps.NumberInputValueCaps) + L" value caps, input report "
+			+ std::to_wstring(caps.InputReportByteLength) + L" bytes";
+
+		USHORT length = caps.NumberInputButtonCaps;
+		info.button_caps.resize(length);
+		if (length > 0 && HidP_GetButtonCaps(HidP_Input, info.button_caps.data(), &length, info.ppd()) == HIDP_STATUS_SUCCESS)
+		{
+			const ULONG usageLength = info.button_caps[0].Range.UsageMax - info.button_caps[0].Range.UsageMin + 1;
+			info.usages.resize(usageLength);
+		}
+		length = caps.NumberInputValueCaps;
+		info.value_caps.resize(length);
+		if (length > 0 && HidP_GetValueCaps(HidP_Input, info.value_caps.data(), &length, info.ppd()) == HIDP_STATUS_SUCCESS)
+			info.value_caps.resize(length);
+		else
+			info.value_caps.clear();
+		info.axis_value.assign(info.value_caps.size(), -1);
 	}
 
-	PHIDP_PREPARSED_DATA ppd = nullptr;
-	if (!HidD_GetPreparsedData(hDevice, &ppd)) {
-		CloseHandle(hDevice);
-		g_device_cache[devicePath] = info;
-		return true;
-	}
-
-	HIDP_CAPS caps;
-	if (HidP_GetCaps(ppd, &caps) != HIDP_STATUS_SUCCESS) {
-		HidD_FreePreparsedData(ppd);
-		CloseHandle(hDevice);
-		g_device_cache[devicePath] = info;
-		return true;
-	}
-	info.hDevice = hDevice;
-	info.ppd = ppd;
-	info.caps = caps;
-	g_device_cache[devicePath] = info;
+	// A device without caps is cached too, so that it is not queried on every input
+	globals::g_device_cache[rawInputDevice] = std::move(info);
+	if (globals::g_logged_devices.insert(devicePath).second)
+		log(L"Controller detected: " + description);
 	return true;
 }
 
-void RawInput_ClearCache() {
-	try
-	{
-		for (auto it = g_device_cache.begin(); it != g_device_cache.end(); ++it) {
-			if (it->second.ppd)
-				HidD_FreePreparsedData(it->second.ppd);
-			if (it->second.hDevice)
-				CloseHandle(it->second.hDevice);
-			it->second.axis_value.clear();
-			it->second.caps = { 0 };
-		}
-	}
-	catch (...)
-	{
-		log(L"Error in RawInput_ClearCache()");
-	}
-	g_device_cache.clear();
+void rawInput_ClearCache() {
+	globals::g_device_cache.clear();
 }
