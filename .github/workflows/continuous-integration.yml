@@ -98,7 +98,7 @@ jobs:
           retention-days: 7
 
       - name: Sign installer (SignPath)
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
           organization-id: 'bd3594bc-4691-4685-9f32-795558975d6e'
@@ -178,7 +178,7 @@ jobs:
         with:
           name: LGTV Companion Setup.intoto.jsonl
       - name: Create draft release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             LGTV Companion Setup x64.msi
